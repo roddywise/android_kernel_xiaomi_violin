@@ -16,8 +16,10 @@
 #include "uapi/ashmem.h"
 
 #include <linux/shrinker.h>
+#ifdef CONFIG_RUST
 static const gfp_t RUST_CONST_HELPER___GFP_FS = ___GFP_FS;
 static const gfp_t RUST_CONST_HELPER___GFP_IO = ___GFP_IO;
+#endif
 
 #define ASHMEM_NAME_PREFIX "dev/ashmem/"
 #define ASHMEM_NAME_PREFIX_LEN (sizeof(ASHMEM_NAME_PREFIX) - 1)
