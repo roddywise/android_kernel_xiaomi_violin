@@ -54,3 +54,10 @@ config HWSPINLOCK_SUN6I
 	  If unsure, say N.
 
 endif # HWSPINLOCK
+
+config HWSPINLOCK_XRING
+	tristate "Xiaomi XRING Hardware Spinlock device"
+	depends on ARCH_XRING || COMPILE_TEST
+	help
+	  Say y here to support the Xiaomi XRING Hardware Spinlock device.
+

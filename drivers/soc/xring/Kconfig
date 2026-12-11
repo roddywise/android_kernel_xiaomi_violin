@@ -1,0 +1,39 @@
+# SPDX-License-Identifier: GPL-2.0-only
+menu "Xiaomi XRING SoC drivers"
+	depends on ARCH_XRING || COMPILE_TEST
+
+config XRING_TIMESTAMP
+	tristate "Xiaomi XRING system counter timestamp driver"
+	default y if ARCH_XRING
+	help
+	  Supports the XRING O1 always-on system counter fast-read timestamp.
+
+config XRING_RSP
+	tristate "Xiaomi XRING Rust Secure Partition FF-A client"
+	depends on ARM_FFA_TRANSPORT
+	default y if ARCH_XRING && ARM_FFA_TRANSPORT
+	help
+	  Provides FF-A direct message transport to the XRING secure partition.
+
+config XRING_VOTE_MNG
+	tristate "Xiaomi XRING hardware vote manager"
+	depends on XRING_TIMESTAMP
+	default y if ARCH_XRING
+	help
+	  Supports the XRING O1 hardware arbiter / vote manager IP blocks.
+
+config XRING_PM_COMM
+	tristate "Xiaomi XRING PM communication helper"
+	depends on XRING_VOTE_MNG
+	default y if ARCH_XRING
+	help
+	  Provides LPIS/XCTRL shared power management register access.
+
+config XRING_DOZE
+	tristate "Xiaomi XRING system doze voter"
+	depends on XRING_PM_COMM && XRING_TIMESTAMP
+	default y if ARCH_XRING
+	help
+	  Supports XRING O1 AP doze voting required by pinctrl and clocks.
+
+endmenu

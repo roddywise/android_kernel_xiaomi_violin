@@ -1,0 +1,12 @@
+# SPDX-License-Identifier: GPL-2.0-only
+config PINCTRL_XRING_O1
+	tristate "Xiaomi XRING O1 Pinctrl and GPIO driver"
+	depends on ARCH_XRING || COMPILE_TEST
+	depends on OF && GPIOLIB && HWSPINLOCK_XRING && XRING_DOZE
+	select PINMUX
+	select PINCONF
+	select GENERIC_PINCONF
+	select GPIOLIB_IRQCHIP
+	default y if ARCH_XRING
+	help
+	  Pin controller and GPIO driver for the Xiaomi XRING O1 SoC.

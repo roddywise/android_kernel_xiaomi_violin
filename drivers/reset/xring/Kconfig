@@ -1,0 +1,8 @@
+# SPDX-License-Identifier: GPL-2.0-only
+config RESET_XRING_O1
+	tristate "Xiaomi XRING O1 Reset Controller"
+	depends on ARCH_XRING || COMPILE_TEST
+	default y if ARCH_XRING
+	help
+	  This enables the reset controller driver for Xiaomi XRING O1 SoC
+	  (PERI, LPIS, and LMS reset domains).

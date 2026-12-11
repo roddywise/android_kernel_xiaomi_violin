@@ -448,3 +448,4 @@ source "drivers/reset/sti/Kconfig"
 source "drivers/reset/tegra/Kconfig"
 
 endif
+source "drivers/reset/xring/Kconfig"
