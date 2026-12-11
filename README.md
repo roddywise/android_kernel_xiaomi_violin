@@ -1,183 +1,65 @@
-# How do I submit patches to Android Common Kernels
+# Linux 6.18.21 Kernel for Xiaomi Pad 7S Pro 12.5 (`violin`)
 
-1. BEST: Make all of your changes to upstream Linux. If appropriate, backport to the stable releases.
-   These patches will be merged automatically in the corresponding common kernels. If the patch is already
-   in upstream Linux, post a backport of the patch that conforms to the patch requirements below.
-   - Do not send patches upstream that contain only symbol exports. To be considered for upstream Linux,
-additions of `EXPORT_SYMBOL_GPL()` require an in-tree modular driver that uses the symbol -- so include
-the new driver or changes to an existing driver in the same patchset as the export.
-   - When sending patches upstream, the commit message must contain a clear case for why the patch
-is needed and beneficial to the community. Enabling out-of-tree drivers or functionality is not
-a persuasive case.
+Android 17 GKI (`android17-6.18`, KMI generation `5`) kernel source for **Xiaomi Pad 7S Pro 12.5** (`violin` / `O81A`, **Xiaomi XRING O1** / internal SoC codename `franklin1`), verified booting HyperOS 4 (`OS4.0.6.0.XOTCNXM`) with **100.00% (6,238 / 6,238)** stock vendor module KMI CRC compatibility.
 
-2. LESS GOOD: Develop your patches out-of-tree (from an upstream Linux point-of-view). Unless these are
-   fixing an Android-specific bug, these are very unlikely to be accepted unless they have been
-   coordinated with kernel-team@android.com. If you want to proceed, post a patch that conforms to the
-   patch requirements below.
+> Upstream Android Common Kernel submission guidelines have been preserved at [Documentation/ANDROID_COMMON_KERNEL_README.md](Documentation/ANDROID_COMMON_KERNEL_README.md).
 
-# Common Kernel patch requirements
+## Device & Target Info
 
-- All patches must conform to the Linux kernel coding standards and pass `scripts/checkpatch.pl`
-- Patches shall not break gki_defconfig or allmodconfig builds for arm, arm64, x86, x86_64 architectures
-(see  https://source.android.com/setup/build/building-kernels)
-- If the patch is not merged from an upstream branch, the subject must be tagged with the type of patch:
-`UPSTREAM:`, `BACKPORT:`, `FROMGIT:`, `FROMLIST:`, or `ANDROID:`.
-- All patches must have a `Change-Id:` tag (see https://gerrit-review.googlesource.com/Documentation/user-changeid.html)
-- If an Android bug has been assigned, there must be a `Bug:` tag.
-- All patches must have a `Signed-off-by:` tag by the author and the submitter
+| Item | Value |
+| :--- | :--- |
+| Device | Xiaomi Pad 7S Pro 12.5 (`25053RP5CC`) |
+| Device / Project Codename | `violin` / `O81A` |
+| SoC / Internal Codename | Xiaomi XRING O1 (`O1_asic`) / `franklin1` |
+| Target ROM | HyperOS `OS4.0.6.0.XOTCNXM` (Android 17, API 37) |
+| Kernel Base | `android17-6.18-2026-06` (`8093bc0dc5a6`, Linux `6.18.21`, KMI gen `5`) |
+| Defconfig | `arch/arm64/configs/violin_defconfig` |
 
-Additional requirements are listed below based on patch type
+## Key Changes over Upstream ACK
 
-## Requirements for backports from mainline Linux: `UPSTREAM:`, `BACKPORT:`
+1. **C port of Android 17 `ashmem` (`drivers/staging/android/ashmem_c.c`)**:
+   - Removes the `&& RUST` Kconfig dependency on `CONFIG_ASHMEM` so `/dev/ashmem` can be built cleanly with a standard LLVM/Clang C toolchain (no Rust 1.91.1 + bindgen toolchain required).
+   - Updated for Linux 6.18 APIs (`shrinker_alloc` / `shrinker_register`, `mm_get_unmapped_area`).
+   - Implements `ashmem_memfd_ioctl` (invoked by `mm/shmem.c`), all 4 KMI-exported symbols in `ashmem_exports.c` (`is_ashmem_file`, `ashmem_area_name`, `ashmem_area_size`, `ashmem_area_vmfile`), 32-bit `CONFIG_COMPAT` ioctls, and the 3 Android 17 toggle misc devices (`ashmem_unpinning_enable`, `ashmem_ignore_unset_prot_read`, `ashmem_ignore_unset_prot_exec`).
+2. **Device defconfig (`arch/arm64/configs/violin_defconfig`)**:
+   - Derived from stock `OS4.0.6.0.XOTCNXM` `/proc/config.gz` (`CONFIG_ASHMEM=y`, KMI gen `5`, 4K pages).
 
-- If the patch is a cherry-pick from Linux mainline with no changes at all
-    - tag the patch subject with `UPSTREAM:`.
-    - add upstream commit information with a `(cherry picked from commit ...)` line
-    - if applicable, prefer to cherry-pick the commit from the corresponding LTS branch.
-    - append new signature tags (e.g. `Bug:`, `Change-Id:`, etc.) at the end to keep the
-      chronological order.
-    - Example:
-        - if the upstream commit message is
-```
-        important patch from upstream
+## Build Requirements
 
-        This is the detailed description of the important patch
+- **Clang / LLD / LLVM** 20+ (`LLVM=-20 LLVM_IAS=1` or Android Clang 22)
+- **`pahole` >= 1.30** (Linux 6.18 BTF exceeds 4096 per-CPU variables; distro `pahole 1.25` will fail BTF generation)
+- Standard kernel build dependencies (`bc`, `bison`, `flex`, `libssl-dev`, `libelf-dev`, `libdw-dev`, `python3`)
 
-        Signed-off-by: Fred Jones <fred.jones@foo.org>
-```
->- then Joe Smith would upload the patch for the common kernel as
-```
-        UPSTREAM: important patch from upstream
+## Building
 
-        This is the detailed description of the important patch
+```bash
+export ARCH=arm64
+export LLVM=-20
+export LLVM_IAS=1
+export PAHOLE=/usr/local/bin/pahole
 
-        Signed-off-by: Fred Jones <fred.jones@foo.org>
-
-        Bug: 135791357
-        Change-Id: I4caaaa566ea080fa148c5e768bb1a0b6f7201c01
-        (cherry picked from commit c31e73121f4c1ec41143423ac6ce3ce6dafdcec1)
-        Signed-off-by: Joe Smith <joe.smith@foo.org>
+make O=out violin_defconfig
+make O=out \
+  KBUILD_GENDWARFKSYMS_STABLE=1 \
+  LOCALVERSION="" \
+  KCFLAGS="-D__ANDROID_COMMON_KERNEL__" \
+  -j"$(nproc)" Image modules
 ```
 
-- If the patch requires any changes from the upstream version, tag the patch with `BACKPORT:`
-instead of `UPSTREAM:`.
-    - use the same tags as `UPSTREAM:`
-    - add comments about the changes under the `(cherry picked from commit ...)` line
-    - Example:
-```
-        BACKPORT: important patch from upstream
+> **Important**: `KBUILD_GENDWARFKSYMS_STABLE=1` is required to match the stock `OS4.0.6.0` GKI symbol CRCs (6,238 / 6,238 exact match across all 139 `vendor_boot` modules).
 
-        This is the detailed description of the important patch
+## Repacking & Flashing (`boot.img` v4)
 
-        Signed-off-by: Fred Jones <fred.jones@foo.org>
+Stock `boot.img` on `OS4.0.6.0.XOTCNXM` is an uncompressed Android Boot Image v4 (`ramdisk_size = 0`). Replace the kernel payload with `out/arch/arm64/boot/Image` while preserving the stock v4 header (`os_version`, `cmdline`, `reserved`), then flash only the active boot slot:
 
-        Bug: 135791357
-        Change-Id: I4caaaa566ea080fa148c5e768bb1a0b6f7201c01
-        (cherry picked from commit c31e73121f4c1ec41143423ac6ce3ce6dafdcec1)
-        [joe: Resolved minor conflict in drivers/foo/bar.c ]
-        Signed-off-by: Joe Smith <joe.smith@foo.org>
+```bash
+# Always back up your stock boot.img first!
+fastboot flash boot_a boot-6.18.21-violin.img
+fastboot reboot
 ```
 
-## Requirements for other backports: `FROMGIT:`, `FROMLIST:`,
+## Verification Status (`OS4.0.6.0.XOTCNXM`)
 
-- If the patch has been merged into an upstream maintainer tree, but has not yet
-been merged into Linux mainline
-    - tag the patch subject with `FROMGIT:`
-    - add info on where the patch came from as `(cherry picked from commit <sha1> <repo> <branch>)`.
-This must be a branch on a tree which is normally merged into Linus's tree and is not rebased. For
-example, don't use `linux-next` which is rebased and never directly merged into Linus's tree, but
-you *can* use SHAs from `net` *or* `net-next`, which are merged into Linus's tree at various points
-in the release.
-    - if changes were required, use `BACKPORT: FROMGIT:`
-    - Example:
-        - if the commit message in the maintainer tree is
-```
-        important patch from upstream
-
-        This is the detailed description of the important patch
-
-        Signed-off-by: Fred Jones <fred.jones@foo.org>
-```
->- then Joe Smith would upload the patch for the common kernel as
-```
-        FROMGIT: important patch from upstream
-
-        This is the detailed description of the important patch
-
-        Signed-off-by: Fred Jones <fred.jones@foo.org>
-
-        Bug: 135791357
-        (cherry picked from commit 878a2fd9de10b03d11d2f622250285c7e63deace
-         https://git.kernel.org/pub/scm/linux/kernel/git/foo/bar.git test-branch)
-        Change-Id: I4caaaa566ea080fa148c5e768bb1a0b6f7201c01
-        Signed-off-by: Joe Smith <joe.smith@foo.org>
-```
-
-
-- If the patch has been submitted to LKML, but not accepted into any maintainer tree
-    - tag the patch subject with `FROMLIST:`
-    - add a `Link:` tag with a link to the submittal on lore.kernel.org
-    - add a `Bug:` tag with the Android bug (required for patches not accepted into
-a maintainer tree)
-    - if changes were required, use `BACKPORT: FROMLIST:`
-    - Example:
-```
-        FROMLIST: important patch from upstream
-
-        This is the detailed description of the important patch
-
-        Signed-off-by: Fred Jones <fred.jones@foo.org>
-
-        Bug: 135791357
-        Link: https://lore.kernel.org/lkml/20190619171517.GA17557@someone.com/
-        Change-Id: I4caaaa566ea080fa148c5e768bb1a0b6f7201c01
-        Signed-off-by: Joe Smith <joe.smith@foo.org>
-```
-
-- If a patch has been submitted to the community, but rejected, do NOT use the
-  `FROMLIST:` tag to try to hide this fact.  Use the `ANDROID:` tag as
-  described below as this must be considered as an Android-specific submission,
-  not an upstream submission as the community will not accept these changes
-  as-is.
-
-## Requirements for Android-specific patches: `ANDROID:`
-
-- If the patch is fixing a bug to Android-specific code
-    - tag the patch subject with `ANDROID:`
-    - add a `Fixes:` tag that cites the patch with the bug
-    - Example:
-```
-        ANDROID: fix android-specific bug in foobar.c
-
-        This is the detailed description of the important fix
-
-        Fixes: 1234abcd2468 ("foobar: add cool feature")
-        Change-Id: I4caaaa566ea080fa148c5e768bb1a0b6f7201c01
-        Signed-off-by: Joe Smith <joe.smith@foo.org>
-```
-
-- If the patch is a new feature
-    - tag the patch subject with `ANDROID:`
-    - add a `Bug:` tag with the Android bug (required for android-specific features)
-
-## Requirements for revert patches:
-
-- Add a reason for the revert
-- Do not delete or modify the revert information that is generated when using
-`git revert`
-- If modifications have been made after creating the revert, include a list of
-these in the commit message
-- Example:
-```
-        Revert "ANDROID: fix android-specific bug in foobar.c"
-
-        This reverts commit a57a7913f53e34c8a8d905444b126b3316146e69.
-
-        Reason for revert: Breaks a lot of internal tests
-
-        Additional modifications: Resolved merge conflicts
-
-        Bug: 135791357
-        Change-Id: I4caaaa566ea080fa148c5e768bb1a0b6f7201c01
-        Signed-off-by: Joe Smith <joe.smith@foo.org>
-```
+- Boots to HyperOS 4 desktop (`sys.boot_completed=1`, 0 crash logs)
+- Display & GPU: ARM Mali-G925-Immortalis (OpenGL ES 3.2), 3200x2136 @ 120Hz (30–144Hz + HDR)
+- Wi-Fi, Bluetooth (Xiaomi Focus Pen Pro), Touch, Keyboard, Audio, Battery/Charging, and 6 Camera devices verified working
