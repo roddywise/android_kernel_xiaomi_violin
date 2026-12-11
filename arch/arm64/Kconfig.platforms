@@ -466,3 +466,10 @@ config ARCH_ZYNQMP
 	  This enables support for Xilinx ZynqMP Family
 
 endmenu # "Platform selection"
+
+config ARCH_XRING
+	bool "Xiaomi XRING SoC family"
+	help
+	  This enables support for Xiaomi XRING ARMv9 SoC family, including
+	  the XRING O1 (franklin1) SoC used in Xiaomi 15S Pro, Pad 7 Ultra,
+	  and Pad 7S Pro 12.5 (violin).

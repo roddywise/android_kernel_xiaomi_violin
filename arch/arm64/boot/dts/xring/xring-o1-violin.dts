@@ -1,0 +1,57 @@
+// SPDX-License-Identifier: GPL-2.0-only
+/*
+ * Device Tree for Xiaomi Pad 7S Pro 12.5 (violin / O81A)
+ * SoC: Xiaomi XRING O1 (franklin1)
+ */
+
+/dts-v1/;
+
+#include "xring-o1.dtsi"
+
+/ {
+	model = "Xiaomi Pad 7S Pro 12.5 (violin / XRING O1)";
+	compatible = "xiaomi,violin", "xring,o1", "XiaoMi,Xring_o1-basic";
+
+	aliases {
+		serial0 = &uart3;
+		serial1 = &uart6;
+	};
+
+	memory@0 {
+		device_type = "memory";
+		reg = <0x0 0x00000000 0x0 0xc0000000>,
+		      <0x1 0x00000000 0x1 0x00000000>,
+		      <0x8 0x00000000 0x0 0x40000000>;
+	};
+
+	chosen {
+		#address-cells = <2>;
+		#size-cells = <2>;
+		ranges;
+
+		stdout-path = "serial1:115200n8";
+		bootargs = "console=tty0 clk_ignore_unused pd_ignore_unused ignore_loglevel";
+
+		/*
+		 * Bootloader continuous splash framebuffer (Dual-DSI Video Mode LCD,
+		 * 3200x2136 native landscape) located in rsv_mem_dpu_logo@24200000.
+		 */
+		framebuffer@24200000 {
+			compatible = "simple-framebuffer";
+			reg = <0x0 0x24200000 0x0 0x01b00000>;
+			width = <3200>;
+			height = <2136>;
+			stride = <12800>;
+			format = "x8r8g8b8";
+			memory-region = <&dpu_logo>;
+		};
+	};
+};
+
+&uart6 {
+	status = "okay";
+};
+
+&pinctrl {
+	status = "okay";
+};
