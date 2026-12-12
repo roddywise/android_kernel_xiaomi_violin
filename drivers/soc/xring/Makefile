@@ -7,3 +7,4 @@ obj-$(CONFIG_XRING_VOTE_MNG)	+= xr_vote_mng.o
 xr_vote_mng-y			:= vote_mng.o vote_mng_hal.o
 obj-$(CONFIG_XRING_PM_COMM)	+= pm_comm.o
 obj-$(CONFIG_XRING_DOZE)	+= doze.o
+obj-$(CONFIG_XRING_REBOOT_MODE)	+= xr_reboot_mode.o

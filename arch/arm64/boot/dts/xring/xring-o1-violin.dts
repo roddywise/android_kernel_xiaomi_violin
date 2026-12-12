@@ -36,7 +36,7 @@
 		 * Bootloader continuous splash framebuffer (Dual-DSI Video Mode LCD,
 		 * 3200x2136 native landscape) located in rsv_mem_dpu_logo@24200000.
 		 */
-		framebuffer@24200000 {
+		framebuffer@29bff000 {
 			compatible = "simple-framebuffer";
 			reg = <0x0 0x24200000 0x0 0x01b00000>;
 			width = <3200>;

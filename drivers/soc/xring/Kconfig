@@ -36,4 +36,11 @@ config XRING_DOZE
 	help
 	  Supports XRING O1 AP doze voting required by pinctrl and clocks.
 
+config XRING_REBOOT_MODE
+	bool "Xiaomi XRING O1 SPMI PMIC reboot-mode helper"
+	default y if ARCH_XRING
+	help
+	  Programs the XRING O1 PMIC reboot reason register over SPMI so
+	  reboot bootloader/recovery and kernel panics cleanly enter fastboot.
+
 endmenu

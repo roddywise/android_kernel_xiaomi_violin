@@ -2324,7 +2324,7 @@ static int __init o1_pinctrl_init(void)
 {
 	return platform_driver_register(&o1_pinctrl_driver);
 }
-arch_initcall(o1_pinctrl_init);
+subsys_initcall_sync(o1_pinctrl_init);
 
 static void __exit o1_pinctrl_exit(void)
 {
