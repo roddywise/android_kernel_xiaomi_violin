@@ -589,4 +589,6 @@ config CLK_DIVIDER_KUNIT_TEST
 	help
 	  Kunit test for the clk-divider type.
 
+source "drivers/clk/xring/Kconfig"
+
 endif

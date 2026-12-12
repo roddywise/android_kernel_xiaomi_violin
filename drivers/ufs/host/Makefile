@@ -16,3 +16,5 @@ obj-$(CONFIG_SCSI_UFS_ROCKCHIP) += ufs-rockchip.o
 obj-$(CONFIG_SCSI_UFS_SPRD) += ufs-sprd.o
 obj-$(CONFIG_SCSI_UFS_TI_J721E) += ti-j721e-ufs.o
 obj-$(CONFIG_SCSI_UFS_AMD_VERSAL2) += ufs-amd-versal2.o ufshcd-dwc.o
+CFLAGS_ufs-xring.o += -I$(src)/xring-regs -I$(srctree)/drivers/ufs/core
+obj-$(CONFIG_SCSI_UFS_XRING) += ufs-xring.o

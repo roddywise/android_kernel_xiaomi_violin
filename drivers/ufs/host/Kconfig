@@ -168,3 +168,10 @@ config SCSI_UFS_AMD_VERSAL2
 
 	  Select this if you have UFS controller on AMD Versal Gen 2 SoC.
 	  If unsure, say N.
+
+config SCSI_UFS_XRING
+	tristate "Xiaomi XRING O1 UFS Host Controller driver"
+	depends on SCSI_UFSHCD_PLATFORM && (ARCH_XRING || COMPILE_TEST)
+	select MFD_SYSCON
+	help
+	  This selects the Xiaomi XRING O1 UFS host controller driver.

@@ -1,0 +1,7 @@
+# SPDX-License-Identifier: GPL-2.0-only
+config CLK_XRING_O1
+	bool "Xiaomi XRING O1 clock controller"
+	depends on ARCH_XRING || COMPILE_TEST
+	default y if ARCH_XRING
+	help
+	  Support for the Xiaomi XRING O1 HSS1/UFS and peripheral clock controller.
