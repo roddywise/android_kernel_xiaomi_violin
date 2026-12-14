@@ -1414,4 +1414,12 @@ config TOUCHSCREEN_HIMAX_HX83112B
 	  To compile this driver as a module, choose M here: the
 	  module will be called himax_hx83112b.
 
+config TOUCHSCREEN_NVT_NT36536_VIOLIN
+	tristate "Novatek NT36536 SPI Touchscreen (Xiaomi Pad 7S Pro)"
+	depends on SPI_MASTER && GPIOLIB
+	select FW_LOADER
+	help
+	  Enables the Novatek NT36536 cascade SPI TDDI touchscreen with
+	  in-kernel 2D multitouch tracking on Xiaomi Pad 7S Pro (violin).
+
 endif

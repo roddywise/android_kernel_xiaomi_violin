@@ -29,7 +29,9 @@ struct xsp_ffa_msg {
 
 #if IS_ENABLED(CONFIG_XRING_RSP)
 int xrsp_ffa_direct_message(struct xsp_ffa_msg *msg);
+bool xrsp_ffa_is_ready(void);
 #else
+static inline bool xrsp_ffa_is_ready(void) { return false; }
 static inline int xrsp_ffa_direct_message(struct xsp_ffa_msg *msg)
 {
 	if (!msg) {

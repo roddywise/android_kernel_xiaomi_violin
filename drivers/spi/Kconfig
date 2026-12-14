@@ -1453,4 +1453,11 @@ config SPI_OFFLOAD_TRIGGER_PWM
 
 endif # SPI_OFFLOAD
 
+config SPI_XRING_MMIO
+	tristate "Xiaomi XRING O1 DesignWare SPI_DMAC host driver"
+	depends on SPI_DESIGNWARE && (ARCH_XRING || COMPILE_TEST)
+	help
+	  Enables the XRING O1 LPIS SPI_DMAC controller (dw_spi9) used by the
+	  touchscreen on Xiaomi Pad 7S Pro (violin).
+
 endif # SPI

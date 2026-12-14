@@ -41,6 +41,7 @@ static int xrsp_ffa_probe(struct ffa_device *ffa_dev)
 	xrsp_ffa.dev = ffa_dev;
 	xrsp_ffa.ops = ffa_dev->ops;
 	xrsp_ffa.is_inited = true;
+	pr_info("xrsp: FF-A secure partition ready\n");
 
 	return 0;
 }
@@ -51,6 +52,12 @@ static struct ffa_driver xrsp_ffa_driver = {
 	.remove = xrsp_ffa_remove,
 	.id_table = xrsp_ffa_device_id,
 };
+
+bool xrsp_ffa_is_ready(void)
+{
+	return xrsp_ffa.is_inited;
+}
+EXPORT_SYMBOL_GPL(xrsp_ffa_is_ready);
 
 int xrsp_ffa_direct_message(struct xsp_ffa_msg *msg)
 {

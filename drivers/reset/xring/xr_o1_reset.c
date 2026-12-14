@@ -15,6 +15,7 @@
 #include <dt-bindings/xring/platform-specific/lms_crg.h>
 #include <dt-bindings/xring/platform-specific/xr_reset_resource.h>
 #include "xr_reset_internal.h"
+#include <soc/xring/xsp_ffa.h>
 
 /* PERI Reset */
 #define PERI_RST_OFF(n)         PERI_CRG_RST##n##_W1S
@@ -140,6 +141,8 @@ static const struct of_device_id xring_o1_of_match_tbl[] = {
 
 static int xring_o1_reset_probe(struct platform_device *pdev)
 {
+	if (!xrsp_ffa_is_ready())
+		return -EPROBE_DEFER;
 	const struct xr_reset_desc *desc;
 	int ret;
 

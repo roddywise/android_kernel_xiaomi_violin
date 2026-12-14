@@ -237,7 +237,11 @@ static struct platform_driver xr_hwspinlock_driver = {
 		.of_match_table = xr_hwspinlock_of_match,
 	},
 };
-module_platform_driver(xr_hwspinlock_driver);
+static int __init xr_hwspinlock_init(void)
+{
+	return platform_driver_register(&xr_hwspinlock_driver);
+}
+subsys_initcall(xr_hwspinlock_init);
 
 MODULE_LICENSE("GPL v2");
 MODULE_DESCRIPTION("Hardware spinlock driver for Xring");

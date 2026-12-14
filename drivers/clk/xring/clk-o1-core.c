@@ -14,6 +14,7 @@
 #include <linux/slab.h>
 #include <linux/spinlock.h>
 #include <dt-bindings/xring/xr-o1-clock.h>
+#include <soc/xring/xsp_ffa.h>
 #include "../../ufs/host/xring-regs/hss1_crg.h"
 
 #define XR_HSS1_CRG_PHYS	0xe1a83000ULL
@@ -87,6 +88,190 @@ static struct clk_hw *devm_xr_w1s_gate(struct device *dev, const char *name,
 		return ERR_PTR(ret);
 
 	return &gate->hw;
+}
+
+
+#define XR_MAKE_FFA_FID(grp, id)	((((0xc3U << 16) + (grp)) << 8) + (id))
+#define FFA_CLK_GROUP			0x28
+#define FFA_MSG_CLK_SECDIV		XR_MAKE_FFA_FID(FFA_CLK_GROUP, 0x03)
+#define FFA_MSG_CLK_SECGATE		XR_MAKE_FFA_FID(FFA_CLK_GROUP, 0x04)
+#define FFA_CLK_OPS_READ		0
+#define FFA_CLK_OPS_WRITE		1
+#define SAFE_PCLK_SPI_DMA_GT		6
+#define SAFE_CLK_SPI_DMA_GT		8
+#define SAFE_DIV_CLK_SPI_DMA		0
+
+struct xr_ffa_gate {
+	struct clk_hw hw;
+	u32 safe_id;
+};
+
+#define to_xr_ffa_gate(_hw) container_of(_hw, struct xr_ffa_gate, hw)
+
+static int xr_ffa_gate_enable(struct clk_hw *hw)
+{
+	struct xr_ffa_gate *g = to_xr_ffa_gate(hw);
+	struct xsp_ffa_msg msg = {
+		.fid = FFA_MSG_CLK_SECGATE,
+		.data0 = g->safe_id,
+		.data1 = FFA_CLK_OPS_WRITE,
+		.data2 = 1,
+	};
+	int ret = xrsp_ffa_direct_message(&msg);
+
+	if (ret || msg.ret) {
+		pr_err("ffa safe gate %u enable failed: ret=%d msg.ret=0x%lx\n",
+		       g->safe_id, ret, msg.ret);
+		return ret ? ret : -EINVAL;
+	}
+	return 0;
+}
+
+static void xr_ffa_gate_disable(struct clk_hw *hw)
+{
+	struct xr_ffa_gate *g = to_xr_ffa_gate(hw);
+	struct xsp_ffa_msg msg = {
+		.fid = FFA_MSG_CLK_SECGATE,
+		.data0 = g->safe_id,
+		.data1 = FFA_CLK_OPS_WRITE,
+		.data2 = 0,
+	};
+
+	xrsp_ffa_direct_message(&msg);
+}
+
+static int xr_ffa_gate_is_enabled(struct clk_hw *hw)
+{
+	struct xr_ffa_gate *g = to_xr_ffa_gate(hw);
+	struct xsp_ffa_msg msg = {
+		.fid = FFA_MSG_CLK_SECGATE,
+		.data0 = g->safe_id,
+		.data1 = FFA_CLK_OPS_READ,
+	};
+
+	if (!xrsp_ffa_is_ready())
+		return 0;
+	if (xrsp_ffa_direct_message(&msg))
+		return 0;
+	return !!msg.ret;
+}
+
+static const struct clk_ops xr_ffa_gate_ops = {
+	.enable = xr_ffa_gate_enable,
+	.disable = xr_ffa_gate_disable,
+	.is_enabled = xr_ffa_gate_is_enabled,
+};
+
+static struct clk_hw *devm_xr_ffa_gate(struct device *dev, const char *name,
+				       const char *parent_name, u32 safe_id,
+				       unsigned long flags)
+{
+	struct xr_ffa_gate *g;
+	struct clk_init_data init = {};
+	int ret;
+
+	g = devm_kzalloc(dev, sizeof(*g), GFP_KERNEL);
+	if (!g)
+		return ERR_PTR(-ENOMEM);
+	init.name = name;
+	init.ops = &xr_ffa_gate_ops;
+	init.flags = flags | CLK_IGNORE_UNUSED;
+	init.parent_names = parent_name ? &parent_name : NULL;
+	init.num_parents = parent_name ? 1 : 0;
+	g->safe_id = safe_id;
+	g->hw.init = &init;
+	ret = devm_clk_hw_register(dev, &g->hw);
+	return ret ? ERR_PTR(ret) : &g->hw;
+}
+
+struct xr_ffa_div {
+	struct clk_hw hw;
+	u32 safe_id;
+	u8 width;
+};
+
+#define to_xr_ffa_div(_hw) container_of(_hw, struct xr_ffa_div, hw)
+
+static unsigned long xr_ffa_div_recalc_rate(struct clk_hw *hw,
+					    unsigned long parent_rate)
+{
+	struct xr_ffa_div *d = to_xr_ffa_div(hw);
+	struct xsp_ffa_msg msg = {
+		.fid = FFA_MSG_CLK_SECDIV,
+		.data0 = d->safe_id,
+		.data1 = FFA_CLK_OPS_READ,
+	};
+	unsigned int val = 0;
+
+	if (xrsp_ffa_is_ready() && !xrsp_ffa_direct_message(&msg))
+		val = (unsigned int)msg.ret & ((1U << d->width) - 1);
+	return DIV_ROUND_UP_ULL((u64)parent_rate, val + 1);
+}
+
+static int xr_ffa_div_determine_rate(struct clk_hw *hw,
+				     struct clk_rate_request *req)
+{
+	struct xr_ffa_div *d = to_xr_ffa_div(hw);
+	unsigned int max_div = 1U << d->width;
+	unsigned int div;
+
+	if (!req->rate)
+		req->rate = 1;
+	div = DIV_ROUND_UP(req->best_parent_rate, req->rate);
+	div = clamp(div, 1U, max_div);
+	req->rate = DIV_ROUND_UP(req->best_parent_rate, div);
+	return 0;
+}
+
+static int xr_ffa_div_set_rate(struct clk_hw *hw, unsigned long rate,
+			       unsigned long parent_rate)
+{
+	struct xr_ffa_div *d = to_xr_ffa_div(hw);
+	unsigned int max_div = 1U << d->width;
+	unsigned int div = clamp((unsigned int)DIV_ROUND_UP(parent_rate, rate), 1U, max_div);
+	struct xsp_ffa_msg msg = {
+		.fid = FFA_MSG_CLK_SECDIV,
+		.data0 = d->safe_id,
+		.data1 = FFA_CLK_OPS_WRITE,
+		.data2 = div - 1,
+	};
+	int ret = xrsp_ffa_direct_message(&msg);
+
+	if (ret || msg.ret) {
+		pr_err("ffa secdiv %u set div=%u failed: ret=%d msg.ret=0x%lx\n",
+		       d->safe_id, div, ret, msg.ret);
+		return ret ? ret : -EINVAL;
+	}
+	return 0;
+}
+
+static const struct clk_ops xr_ffa_div_ops = {
+	.recalc_rate = xr_ffa_div_recalc_rate,
+	.determine_rate = xr_ffa_div_determine_rate,
+	.set_rate = xr_ffa_div_set_rate,
+};
+
+static struct clk_hw *devm_xr_ffa_div(struct device *dev, const char *name,
+				      const char *parent_name, u32 safe_id,
+				      u8 width)
+{
+	struct xr_ffa_div *d;
+	struct clk_init_data init = {};
+	int ret;
+
+	d = devm_kzalloc(dev, sizeof(*d), GFP_KERNEL);
+	if (!d)
+		return ERR_PTR(-ENOMEM);
+	init.name = name;
+	init.ops = &xr_ffa_div_ops;
+	init.flags = CLK_IGNORE_UNUSED | CLK_GET_RATE_NOCACHE;
+	init.parent_names = &parent_name;
+	init.num_parents = 1;
+	d->safe_id = safe_id;
+	d->width = width;
+	d->hw.init = &init;
+	ret = devm_clk_hw_register(dev, &d->hw);
+	return ret ? ERR_PTR(ret) : &d->hw;
 }
 
 static DEFINE_SPINLOCK(xr_hss1_clk_lock);
@@ -171,6 +356,21 @@ static int xr_o1_clk_probe(struct platform_device *pdev)
 	hws[XR_ACLK_UFSESI_ABRG_SLV] = devm_xr_w1s_gate(dev, "aclk_ufsesi_abrg_slv",
 			"clk_ufs_core_ini", hss1 + HSS1_CRG_CLKGT0_W1S,
 			HSS1_CRG_CLKGT0_W1S_GT_ACLK_UFSESI_ABRG_SLV_SHIFT, 0);
+
+
+	/* LPIS SPI_DMAC (dw_spi9 touchscreen) clocks via FF-A secure partition */
+	hws[XR_CLK_GPLL] = devm_clk_hw_register_fixed_rate(dev, "clk_gpll", NULL, 0, 1671168000);
+	hws[XR_CLK_LPPLL] = devm_clk_hw_register_fixed_rate(dev, "clk_lppll", NULL, 0, 491520000);
+	hws[XR_CLK_LPLL_LPIS] = devm_clk_hw_register_fixed_factor(dev, "clk_lppll_lpis",
+			"clk_lppll", CLK_IGNORE_UNUSED, 1, 1);
+	hws[XR_PCLK_LPIS_BUS_INI] = devm_clk_hw_register_fixed_factor(dev, "pclk_lpis_bus_ini",
+			"clk_gpll", CLK_IGNORE_UNUSED, 1, 4);
+	hws[XR_PCLK_LPIS_SPI_DMAC] = devm_xr_ffa_gate(dev, "pclk_lpis_spi_dmac",
+			"pclk_lpis_bus_ini", SAFE_PCLK_SPI_DMA_GT, 0);
+	hws[XR_CLK_SPI_DMAC_DIV] = devm_xr_ffa_div(dev, "clk_spi_dmac_div",
+			"clk_lppll_lpis", SAFE_DIV_CLK_SPI_DMA, 6);
+	hws[XR_CLK_SPI_DMAC] = devm_xr_ffa_gate(dev, "clk_spi_dmac",
+			"clk_spi_dmac_div", SAFE_CLK_SPI_DMA_GT, CLK_SET_RATE_PARENT);
 
 	ret = devm_of_clk_add_hw_provider(dev, of_clk_hw_onecell_get, data);
 	if (ret)

@@ -19,6 +19,7 @@
 #include <linux/debugfs.h>
 
 #include "pinctrl-xr.h"
+#include <soc/xring/xsp_ffa.h>
 #include "dt-bindings/xring/platform-specific/ioc_reg.h"
 
 static struct dentry *doze_root;
@@ -2299,6 +2300,8 @@ static const struct xr_pinctrl_soc_data o1_pctrl_data = {
 
 static int o1_pinctrl_probe(struct platform_device *pdev)
 {
+	if (!xrsp_ffa_is_ready())
+		return -EPROBE_DEFER;
 	doze_root = debugfs_create_dir("doze", NULL);
 	if (doze_root)
 		debugfs_create_u32("gpio_doze_flag", 0644, doze_root, &xr_gpio_doze_flag);
