@@ -426,19 +426,21 @@ static struct of_vote_mng_arbiter *
 of_vote_mng_get_arbiter_from_spec(struct of_phandle_args *spec)
 {
 	unsigned long flags;
-	struct of_vote_mng_arbiter *arbiter = ERR_PTR(-EPROBE_DEFER);
+	struct of_vote_mng_arbiter *arbiter, *found = ERR_PTR(-EPROBE_DEFER);
 
 	if (!spec)
 		return ERR_PTR(-EINVAL);
 
 	spin_lock_irqsave(&g_vote_mng_spinlock, flags);
 	list_for_each_entry(arbiter, &of_vote_mng_arbiters, link) {
-		if (arbiter->node == spec->np)
+		if (arbiter->node == spec->np) {
+			found = arbiter;
 			break;
+		}
 	}
 	spin_unlock_irqrestore(&g_vote_mng_spinlock, flags);
 
-	return arbiter;
+	return found;
 }
 
 static int of_parse_vote_mng_spec(const struct device_node *np,
@@ -493,6 +495,8 @@ of_vote_mng_get_arbiter(struct device *dev, const char *con_id)
 	if (spec.args_count > 0)
 		idx = spec.args[0];
 	of_node_put(spec.np);
+	if (IS_ERR(arbiter))
+		return ERR_CAST(arbiter);
 
 	core = devm_kzalloc(dev, sizeof(*core), GFP_KERNEL);
 	if (!core)
@@ -681,6 +685,10 @@ static struct platform_driver vote_mng_driver = {
 	.remove = vote_mng_remove,
 };
 
-module_platform_driver(vote_mng_driver);
+static int __init vote_mng_init(void)
+{
+	return platform_driver_register(&vote_mng_driver);
+}
+subsys_initcall(vote_mng_init);
 
 MODULE_LICENSE("GPL");

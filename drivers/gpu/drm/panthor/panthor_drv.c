@@ -1881,10 +1881,21 @@ static const struct panthor_soc_data soc_data_mediatek_mt8196 = {
 	.asn_hash = { 0xb, 0xe, 0x0, },
 };
 
+#ifdef CONFIG_XRING_GPU_PWR
+static const struct panthor_soc_data soc_data_xring_o1 = {
+	.no_clocks = true,
+	.skip_devfreq = true,
+	.xring_o1 = true,
+};
+#endif
+
 static const struct of_device_id dt_match[] = {
 	{ .compatible = "mediatek,mt8196-mali", .data = &soc_data_mediatek_mt8196, },
 	{ .compatible = "rockchip,rk3588-mali" },
 	{ .compatible = "arm,mali-valhall-csf" },
+#ifdef CONFIG_XRING_GPU_PWR
+	{ .compatible = "arm,mali-midgard", .data = &soc_data_xring_o1, },
+#endif
 	{}
 };
 MODULE_DEVICE_TABLE(of, dt_match);

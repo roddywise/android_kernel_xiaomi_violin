@@ -17,7 +17,6 @@ config XRING_RSP
 
 config XRING_VOTE_MNG
 	tristate "Xiaomi XRING hardware vote manager"
-	depends on XRING_TIMESTAMP
 	default y if ARCH_XRING
 	help
 	  Supports the XRING O1 hardware arbiter / vote manager IP blocks.
@@ -50,5 +49,13 @@ config XRING_MT6639_PWR
 	help
 	  Powers on MT6376 WCN PMIC, enables XR_CLK_32K_O2, releases Wi-Fi/BT
 	  reset pins, and configures UART3_4 pinmux on Xiaomi Pad 7S Pro (O81A).
+
+config XRING_GPU_PWR
+	bool "Xiaomi XRING O1 Mali-G925 GPU power domain & regulator helper"
+	depends on XRING_VOTE_MNG && HWSPINLOCK_XRING && REGULATOR
+	default y if ARCH_XRING
+	help
+	  Provides vdd_gpu (xctrl_cpu vote_mng) and gpu_subsys (GPC + Q-channel)
+	  regulators and Krake SRAM memory repair helper for mainline drm/panthor.
 
 endmenu

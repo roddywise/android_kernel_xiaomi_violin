@@ -5,7 +5,9 @@ Pure upstream **Linux `v7.3`** port targeting native **Fedora 45 Workstation ARM
 ## Hardware Verified on `0501082180941540`
 
 - **CPU & Core Platform**: 10-core Armv9.2 (`2x X925 + 6x A725 + 2x A520`), PSCI, GICv3/ITS, FF-A (`xrsp_ffa`), hwspinlock, resets, pinctrl + 8 GPIO banks, SPMI PMIC reboot-mode + AP watchdog disarm + `ramoops` pstore (`xr_reboot_mode.c`).
-- **Display**: `simpledrm` (`3200x2136` @ 200% HiDPI GNOME 51 Wayland).
+- **GPU & Display**:
+  - **Arm Immortalis-G925 (16-core Krake, `arch13.8`, `id 0xd830`)** via upstream **`drm/panthor`** + XRING O1 two-stage power driver (`xr_gpu_pwr.c`: `vdd_gpu` via `vote_mng` -> `xctrl_cpu` + `gpu_subsys` GPC/Q-channel + Krake SRAM memory repair) and built-in `arm/mali/arch13.8/mali_csffw.bin`.
+  - Hardware-accelerated **GNOME 51 Wayland** (`simpledrm` `3200x2136` scanout + `panthor` `/dev/dri/renderD128` PRIME), Mesa 26.2 **OpenGL 3.1 / OpenGL ES 3.1** (`Panfrost`) & **Vulkan 1.4** (`PanVK`).
 - **Storage**: XRING O1 HSS1 UFS 4.0 host controller (`ufs-xring`), booting Fedora rootfs directly from internal `userdata`.
 - **Input**:
   - Novatek NT36536 SPI touchscreen (`spi9`).

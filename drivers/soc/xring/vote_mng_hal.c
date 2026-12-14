@@ -9,7 +9,7 @@
 #include <dt-bindings/xring/common/smc_id/bl31_smc_id.h>
 #include <linux/printk.h>
 #include <linux/sched.h>
-#include <soc/xring/xr_timestamp.h>
+#include <linux/ktime.h>
 #include "vote_mng_internal.h"
 
 #define CREATE_TRACE_POINTS
@@ -92,7 +92,7 @@ int vote_mng_mode1_msg_send(void *hw_data,
 		return -EBUSY;
 
 	if (task != NULL && trace_vote_mng_mode1_enabled())
-		trace_vote_mng_mode1(task->pid, task->comm, arb, 0, hw->msg, xr_timestamp_gettime());
+		trace_vote_mng_mode1(task->pid, task->comm, arb, 0, hw->msg, ktime_get_boottime_ns());
 
 	writel(BIT(arb), hw->en);
 
@@ -100,13 +100,17 @@ int vote_mng_mode1_msg_send(void *hw_data,
 		return 0;
 
 	/* wait ack */
-	while (vote_mng_mode1_ack_get(hw, arb) == 0)
+	timeout = VOTE_MNG_MODE1_ACK_TIMEOUT;
+	while (vote_mng_mode1_ack_get(hw, arb) == 0) {
+		if (--timeout == 0)
+			return -ETIMEDOUT;
 		usleep_range(10, 100);
+	}
 
 	vote_mng_mode1_data_read(hw, arb, data, size);
 
 	if (task != NULL && trace_vote_mng_mode1_enabled())
-		trace_vote_mng_mode1(task->pid, task->comm, arb, 1, hw->msg, xr_timestamp_gettime());
+		trace_vote_mng_mode1(task->pid, task->comm, arb, 1, hw->msg, ktime_get_boottime_ns());
 
 	return 0;
 }
@@ -145,7 +149,7 @@ int vote_mng_mode2_vote(void *hw_data,
 	       vote + VOTE_MNG_MODE2_HW_OFFSET(arb) + VOTE_MNG_MODE2_VOTE_OFFSET(ch));
 
 	if (task != NULL && trace_vote_mng_mode2_enabled())
-		trace_vote_mng_mode2(task->pid, task->comm, arb, ch, type, data, xr_timestamp_gettime());
+		trace_vote_mng_mode2(task->pid, task->comm, arb, ch, type, data, ktime_get_boottime_ns());
 
 	return 0;
 }
@@ -182,7 +186,7 @@ int vote_mng_mode3_vote(void *hw_data, uint32_t arb, uint32_t ch, uint32_t flag)
 		return -EBUSY;
 
 	if (task != NULL && trace_vote_mng_mode3_enabled())
-		trace_vote_mng_mode3(task->pid, task->comm, arb, ch, flag, 0, xr_timestamp_gettime());
+		trace_vote_mng_mode3(task->pid, task->comm, arb, ch, flag, 0, ktime_get_boottime_ns());
 
 	/* write vote */
 	if (!(flag & VOTE_MNG_ON) && !(flag & VOTE_MNG_OFF_SYNC)) {
@@ -203,7 +207,7 @@ int vote_mng_mode3_vote(void *hw_data, uint32_t arb, uint32_t ch, uint32_t flag)
 		usleep_range(10, 100);
 
 	if (task != NULL && trace_vote_mng_mode3_enabled())
-		trace_vote_mng_mode3(task->pid, task->comm, arb, ch, flag, 1, xr_timestamp_gettime());
+		trace_vote_mng_mode3(task->pid, task->comm, arb, ch, flag, 1, ktime_get_boottime_ns());
 
 	if (!(flag & VOTE_MNG_ON))
 		return 0;

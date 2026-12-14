@@ -29,6 +29,9 @@
 
 static int panthor_clk_init(struct panthor_device *ptdev)
 {
+	if (ptdev->soc_data && ptdev->soc_data->no_clocks)
+		return 0;
+
 	ptdev->clks.core = devm_clk_get(ptdev->base.dev, NULL);
 	if (IS_ERR(ptdev->clks.core))
 		return dev_err_probe(ptdev->base.dev,
@@ -222,6 +225,13 @@ int panthor_device_init(struct panthor_device *ptdev)
 	ret = panthor_clk_init(ptdev);
 	if (ret)
 		return ret;
+
+	if (ptdev->soc_data && ptdev->soc_data->xring_o1) {
+		ret = devm_regulator_get_enable(ptdev->base.dev, "gpu");
+		if (ret)
+			return dev_err_probe(ptdev->base.dev, ret,
+					     "failed to enable XRING gpu-supply\n");
+	}
 
 	ret = panthor_init_power(ptdev->base.dev);
 	if (ret < 0) {

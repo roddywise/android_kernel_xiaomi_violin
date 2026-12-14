@@ -8,6 +8,7 @@
 #include <linux/clk.h>
 #include <linux/dma-mapping.h>
 #include <linux/firmware.h>
+#include <soc/xring/xr_gpu_pwr.h>
 #include <linux/iopoll.h>
 #include <linux/iosys-map.h>
 #include <linux/mutex.h>
@@ -815,8 +816,8 @@ static int panthor_fw_load(struct panthor_device *ptdev)
 
 	ret = request_firmware(&fw, fw_path, ptdev->base.dev);
 	if (ret) {
-		drm_err(&ptdev->base, "Failed to load firmware image '%s'\n",
-			CSF_FW_NAME);
+		drm_err(&ptdev->base, "Failed to load firmware image '%s' (%d)\n",
+			fw_path, ret);
 		return ret;
 	}
 
@@ -1501,7 +1502,9 @@ int panthor_fw_init(struct panthor_device *ptdev)
 	INIT_LIST_HEAD(&fw->sections);
 	INIT_DELAYED_WORK(&fw->watchdog.ping_work, panthor_fw_ping_work);
 
-	irq = platform_get_irq_byname(to_platform_device(ptdev->base.dev), "job");
+	irq = platform_get_irq_byname_optional(to_platform_device(ptdev->base.dev), "job");
+	if (irq < 0)
+		irq = platform_get_irq_byname(to_platform_device(ptdev->base.dev), "JOB");
 	if (irq <= 0)
 		return -ENODEV;
 
@@ -1515,6 +1518,10 @@ int panthor_fw_init(struct panthor_device *ptdev)
 	ret = panthor_hw_l2_power_on(ptdev);
 	if (ret)
 		return ret;
+
+	if (ptdev->soc_data && ptdev->soc_data->xring_o1)
+		xr_gpu_config_memory_repair(ptdev->iomem,
+					    ptdev->gpu_info.shader_present);
 
 	fw->vm = panthor_vm_create(ptdev, true,
 				   0, SZ_4G,

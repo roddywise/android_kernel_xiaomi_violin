@@ -165,7 +165,9 @@ int panthor_gpu_init(struct panthor_device *ptdev)
 	if (ret)
 		return ret;
 
-	irq = platform_get_irq_byname(to_platform_device(ptdev->base.dev), "gpu");
+	irq = platform_get_irq_byname_optional(to_platform_device(ptdev->base.dev), "gpu");
+	if (irq < 0)
+		irq = platform_get_irq_byname(to_platform_device(ptdev->base.dev), "GPU");
 	if (irq < 0)
 		return irq;
 

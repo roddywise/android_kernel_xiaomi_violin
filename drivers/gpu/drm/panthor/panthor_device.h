@@ -43,6 +43,15 @@ struct panthor_soc_data {
 
 	/** @asn_hash: ASN_HASH values when asn_hash_enable is true. */
 	u32 asn_hash[3];
+
+	/** @no_clocks: True if GPU clocks are managed by SoC firmware (no DT clocks). */
+	bool no_clocks;
+
+	/** @skip_devfreq: True to skip standard OPP/devfreq setup. */
+	bool skip_devfreq;
+
+	/** @xring_o1: True on Xiaomi XRING O1 (gpu-supply + Krake SRAM repair). */
+	bool xring_o1;
 };
 
 /**

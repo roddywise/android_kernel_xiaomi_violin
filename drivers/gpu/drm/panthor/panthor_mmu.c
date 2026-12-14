@@ -3410,7 +3410,9 @@ int panthor_mmu_init(struct panthor_device *ptdev)
 	mmu->iomem = ptdev->iomem + MMU_AS_BASE;
 	ptdev->mmu = mmu;
 
-	irq = platform_get_irq_byname(to_platform_device(ptdev->base.dev), "mmu");
+	irq = platform_get_irq_byname_optional(to_platform_device(ptdev->base.dev), "mmu");
+	if (irq < 0)
+		irq = platform_get_irq_byname(to_platform_device(ptdev->base.dev), "MMU");
 	if (irq <= 0)
 		return -ENODEV;
 
