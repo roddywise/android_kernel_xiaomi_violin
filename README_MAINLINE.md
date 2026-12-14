@@ -1,38 +1,38 @@
 # Mainline Linux 7.3 Bring-up for Xiaomi Pad 7S Pro 12.5 (`violin` / XRING O1)
 
-Pure upstream **Linux `v7.3`** port targeting native **Fedora ARM64** dual-boot (Slot B) on **Xiaomi Pad 7S Pro 12.5** (`violin` / `O81A`, SoC: **Xiaomi XRING O1** / internal codename `franklin1`), leaving Slot A HyperOS untouched.
+Pure upstream **Linux `v7.3`** port targeting native **Fedora 45 Workstation ARM64** (GNOME Wayland) on **Xiaomi Pad 7S Pro 12.5** (`violin` / `O81A`, SoC: **Xiaomi XRING O1** / `franklin1`).
 
-## What Is Ported (Milestone 1 + Core SoC Foundation)
+## Hardware Verified on `0501082180941540`
 
-- **Platform & Device Tree (`arch/arm64/boot/dts/xring/`)**:
-  - `ARCH_XRING` platform support (`arch/arm64/Kconfig.platforms`)
-  - `xring-o1.dtsi` & `xring-o1-violin.dts`:
-    - 10-core Armv9.2 CPU topology (`2x A520 + 6x A725 + 2x X925`), PSCI 1.0, GICv3 + ITS, ARMv8 Arch Timer, PMUv3, DSU PMU
-    - Complete `OS4.0.6.0` `reserved-memory` map (preserving all secure firmware `no-map` regions)
-    - `simple-framebuffer@24200000` (`3200x2136` x8r8g8b8 continuous video-mode LCD for `simpledrm`)
-    - `ramoops@a0000000` (`pstore` console + dmesg + pmsg for zero-soldering debugging)
-    - Standard Synopsys UART (`dwuart6`), I2C, SPI, and Mali-G925-Immortalis (`arm,mali-valhall-csf` / `drm/panthor`) nodes
-- **Forward-ported XRING O1 Core Platform Drivers (Linux 7.3 APIs)**:
-  - `drivers/hwspinlock/xring_hwspinlock.c` (`CONFIG_HWSPINLOCK_XRING`)
-  - `drivers/soc/xring/xr_timestamp.c` (`CONFIG_XRING_TIMESTAMP`)
-  - `drivers/soc/xring/xrsp_ffa.c` (`CONFIG_XRING_RSP` on mainline `CONFIG_ARM_FFA_TRANSPORT`)
-  - `drivers/soc/xring/xr_vote_mng.o`, `pm_comm.c`, `doze.c`
-  - `drivers/reset/xring/` (`CONFIG_RESET_XRING_O1`: PERI, LPIS, LMS domains)
-  - `drivers/pinctrl/xring/` (`CONFIG_PINCTRL_XRING_O1`: Pinmux + 8 GPIO banks)
-- **Fedora ARM64 Mainline Defconfig**:
-  - `arch/arm64/configs/xring_violin_fedora_defconfig` (`simpledrm` + `FONT_TER16x32`, `drm/panthor`, `pstore/ramoops`, `systemd`, `btrfs`/`ext4`/`overlayfs`, `USB_DWC3`, USB Gadget NCM/RNDIS)
+- **CPU & Core Platform**: 10-core Armv9.2 (`2x X925 + 6x A725 + 2x A520`), PSCI, GICv3/ITS, FF-A (`xrsp_ffa`), hwspinlock, resets, pinctrl + 8 GPIO banks, SPMI PMIC reboot-mode + AP watchdog disarm + `ramoops` pstore (`xr_reboot_mode.c`).
+- **Display**: `simpledrm` (`3200x2136` @ 200% HiDPI GNOME 51 Wayland).
+- **Storage**: XRING O1 HSS1 UFS 4.0 host controller (`ufs-xring`), booting Fedora rootfs directly from internal `userdata`.
+- **Input**:
+  - Novatek NT36536 SPI touchscreen (`spi9`).
+  - Official Xiaomi POGO Floating Keyboard & Multi-Touch Clickpad over XRING DW-I2C (`i2c-xring-dw.c` + `hid-nanosic-violin.c`).
+- **USB-C**: XRING O1 DWC3 USB 2.0 High-Speed gadget (`dwc3-xring.c`, `/dev/ttyGS0`).
+- **Wi-Fi 7 (MediaTek MT6639 / MT7927)**:
+  - XRING O1 HSS2 PCIe1 Gen.3 x1 Root Complex (`pcie-xring.c`) + HSS2/PERI/PMIC clocks (`clk-o1-core.c`) + MT6376/MT6639 cold-boot power sequencer (`xr_mt6639_pwr.c`).
+  - Mainline `mt7925e` driver with rootfs-mount retry (`drivers/net/wireless/mediatek/mt76/mt7925/init.c`) using upstream `mediatek/mt7927/WIFI_MT6639_*_2_1*.xz` firmware.
+- **Bluetooth 5.4 (MediaTek MT6639)**:
+  - XRING O1 DW-UART3 (`/dev/ttyS0`, `8250_dw.c` + fractional `DLF` carry fix in `8250_dwlib.c` for accurate 3 Mbps baudrate) + `xr_mt6639_pwr.c` cold-boot bootstrap (`BT_RST`/`UART3_4` staging + `PMIC_EN` + `clk_32k_o2`).
+  - Userspace firmware loader & BlueZ H4 systemd service in `tools/xring/mt6639-bt/` (`mt6639-bt-init` + `mt6639-bt.service`), loading matching upstream `mediatek/mt7927/BT_RAM_CODE_MT6639_2_1_hdr.bin` at 3 Mbps with hardware CTS/RTS flow control.
 
 ## Building
 
+Always compile with LLVM/Clang (`CONFIG_RELR=y`):
+
 ```bash
-export ARCH=arm64 LLVM=-20 LLVM_IAS=1
+export ARCH=arm64 LLVM=1
 make O=out xring_violin_fedora_defconfig
-make O=out -j"$(nproc)" Image xring/xring-o1-violin.dtb modules
+make O=out -j"$(nproc)" Image
 ```
 
-## Roadmap
+## Installing Bluetooth Auto-Start Service (Fedora rootfs)
 
-- **M1 (Done)**: Mainline `v7.3` + XRING O1 DTS + core SoC drivers + `simpledrm` + `ramoops` + Slot B boot images
-- **M2 (Next)**: Forward-port `xring-clk` + `xring-usb-phy` -> mainline `snps,dwc3` (USB-C Host + Gadget SSH + Fedora USB SSD boot)
-- **M3**: `nt36532` touch, POGO keyboard, `spmi-pmic` battery, optional `ufs-xring` internal storage
-- **M4**: Wire Mali-G925 clocks/regulators/OPPs to mainline `drm/panthor` + Fedora Mesa
+```bash
+install -Dm755 tools/xring/mt6639-bt/mt6639-bt-init /usr/local/bin/mt6639-bt-init
+install -Dm644 tools/xring/mt6639-bt/mt6639-bt.service /etc/systemd/system/mt6639-bt.service
+# Place matching linux-firmware mediatek/mt7927/BT_RAM_CODE_MT6639_2_1_hdr.bin in /lib/firmware/mediatek/mt7927/
+systemctl daemon-reload && systemctl enable --now mt6639-bt.service
+```

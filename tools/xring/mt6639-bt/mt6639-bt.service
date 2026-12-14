@@ -1,0 +1,14 @@
+[Unit]
+Description=MediaTek MT6639 Bluetooth 5.4 UART3 Firmware Loader & HCI Attach
+After=dev-ttyS0.device systemd-udevd.service
+Wants=dev-ttyS0.device
+Before=bluetooth.service
+
+[Service]
+Type=simple
+ExecStart=/usr/local/bin/mt6639-bt-init --baud 3000000
+Restart=on-failure
+RestartSec=3
+
+[Install]
+WantedBy=bluetooth.target multi-user.target

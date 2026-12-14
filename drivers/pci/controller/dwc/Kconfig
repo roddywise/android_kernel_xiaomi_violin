@@ -578,3 +578,11 @@ config PCIE_ULTRARISC
 	  requiring no further configuration on that platform.
 
 endmenu
+
+config PCIE_XRING
+	bool "Xiaomi XRING O1 PCIe host controller"
+	depends on OF && PCI_MSI_ARCH_FALLBACKS || PCI_MSI
+	select PCIE_DW_HOST
+	help
+	  Enables support for the DesignWare PCIe Root Complex controller
+	  on Xiaomi XRING O1 SoC (Xiaomi Pad 7S Pro PCIe1 MT6639 Wi-Fi 7).

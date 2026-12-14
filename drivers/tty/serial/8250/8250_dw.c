@@ -707,6 +707,15 @@ static int dw8250_probe(struct platform_device *pdev)
 
 	/* If there is separate baudclk, get the rate from it. */
 	data->clk = devm_clk_get_optional_enabled(dev, "baudclk");
+	if (data->clk == NULL && device_is_compatible(dev, "xring,dw-apb-uart")) {
+		u32 req_freq = 0;
+
+		data->clk = devm_clk_get_optional_enabled(dev, "clk_uart3");
+		if (!IS_ERR_OR_NULL(data->clk) &&
+		    !device_property_read_u32(dev, "clock-frequency", &req_freq) &&
+		    req_freq)
+			clk_set_rate(data->clk, req_freq);
+	}
 	if (data->clk == NULL)
 		data->clk = devm_clk_get_optional_enabled(dev, NULL);
 	if (IS_ERR(data->clk))
@@ -721,6 +730,8 @@ static int dw8250_probe(struct platform_device *pdev)
 		return dev_err_probe(dev, -EINVAL, "clock rate not defined\n");
 
 	data->pclk = devm_clk_get_optional_enabled(dev, "apb_pclk");
+	if (data->pclk == NULL && device_is_compatible(dev, "xring,dw-apb-uart"))
+		data->pclk = devm_clk_get_optional_enabled(dev, "pclk_uart3_abrg");
 	if (IS_ERR(data->pclk))
 		return PTR_ERR(data->pclk);
 
@@ -896,6 +907,7 @@ static const struct of_device_id dw8250_of_match[] = {
 	{ .compatible = "sophgo,sg2044-uart", .data = &dw8250_skip_set_rate_data },
 	{ .compatible = "starfive,jh7100-uart", .data = &dw8250_skip_set_rate_data },
 	{ .compatible = "ultrarisc,dp1000-uart", .data = &dw8250_ultrarisc_dp1000_data },
+	{ .compatible = "xring,dw-apb-uart", .data = &dw8250_skip_set_rate_data },
 	{ /* Sentinel */ }
 };
 MODULE_DEVICE_TABLE(of, dw8250_of_match);

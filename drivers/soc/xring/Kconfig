@@ -43,4 +43,12 @@ config XRING_REBOOT_MODE
 	  Programs the XRING O1 PMIC reboot reason register over SPMI so
 	  reboot bootloader/recovery and kernel panics cleanly enter fastboot.
 
+config XRING_MT6639_PWR
+	bool "Xiaomi XRING O1 MT6639/MT6376 WCN power & pinmux helper"
+	depends on XRING_REBOOT_MODE
+	default y if ARCH_XRING
+	help
+	  Powers on MT6376 WCN PMIC, enables XR_CLK_32K_O2, releases Wi-Fi/BT
+	  reset pins, and configures UART3_4 pinmux on Xiaomi Pad 7S Pro (O81A).
+
 endmenu

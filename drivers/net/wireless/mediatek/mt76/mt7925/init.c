@@ -143,7 +143,7 @@ static int mt7925_init_hardware(struct mt792x_dev *dev)
 		}
 
 		ret = __mt7925_init_hardware(dev);
-		if (!ret)
+		if (!ret || ret == -ENOENT)
 			break;
 
 		if (atomic_read(&dev->mt76.bus_hung))
@@ -151,6 +151,9 @@ static int mt7925_init_hardware(struct mt792x_dev *dev)
 
 		mt792x_init_reset(dev);
 	}
+
+	if (ret == -ENOENT)
+		return ret;
 
 	if (i == MT792x_MCU_INIT_RETRY_COUNT) {
 		dev_err(dev->mt76.dev, "hardware init failed\n");
@@ -191,9 +194,14 @@ static void mt7925_init_work(struct work_struct *work)
 {
 	struct mt792x_dev *dev = container_of(work, struct mt792x_dev,
 					      init_work);
-	int ret;
+	int ret, fw_retry;
 
-	ret = mt7925_init_hardware(dev);
+	for (fw_retry = 0; fw_retry < 40; fw_retry++) {
+		ret = mt7925_init_hardware(dev);
+		if (ret != -ENOENT)
+			break;
+		msleep(500);
+	}
 	if (ret)
 		return;
 

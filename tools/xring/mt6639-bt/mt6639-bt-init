@@ -1,0 +1,260 @@
+#!/usr/bin/env python3
+"""MediaTek MT6639 Bluetooth 5.4 UART3 firmware loader & BlueZ H4 attacher."""
+import argparse
+import hashlib
+import os
+import select
+import struct
+import sys
+import termios
+import time
+
+FW_PATH = "/lib/firmware/mediatek/mt7927/BT_RAM_CODE_MT6639_2_1_hdr.bin"
+TTY_DEV = "/dev/ttyS0"
+BTATTACH = "/usr/sbin/btattach"
+
+BAUD_MAP = {
+    115200: termios.B115200,
+    921600: termios.B921600,
+    3000000: termios.B3000000,
+    4000000: termios.B4000000,
+}
+
+# BT_FLOWCTRL_OFFSET = 12 (BT_HW_FC = 0x40), BT_HUB_CRC_RHW_OFFSET = 13
+def build_set_uart_cmd(baud: int, hw_fc: bool, rhw_en: bool) -> bytes:
+    b0 = baud & 0xFF
+    b1 = (baud >> 8) & 0xFF
+    b2 = (baud >> 16) & 0xFF
+    fc = 0x40 if hw_fc else 0x00
+    hub_crc_rhw = ((0 if rhw_en else 1) << 1) | 0x01  # crc_en=0 -> bit0=1
+    return bytes([
+        0x01, 0x6F, 0xFC, 0x0A,
+        0x01, 0x04, 0x06, 0x00,
+        0x01, b0, b1, b2, fc, hub_crc_rhw,
+    ])
+
+
+def set_uart(fd: int, baud: int, crtscts: bool) -> None:
+    attrs = termios.tcgetattr(fd)
+    attrs[0] = 0
+    attrs[1] = 0
+    attrs[2] = termios.CS8 | termios.CREAD | termios.CLOCAL
+    if crtscts:
+        attrs[2] |= termios.CRTSCTS
+    attrs[3] = 0
+    attrs[4] = BAUD_MAP[baud]
+    attrs[5] = BAUD_MAP[baud]
+    termios.tcsetattr(fd, termios.TCSANOW, attrs)
+    termios.tcflush(fd, termios.TCIOFLUSH)
+
+
+def read_evt(fd: int, timeout: float = 2.0, min_bytes: int = 7, idle: float = 0.02) -> bytes:
+    buf = bytearray()
+    end = time.monotonic() + timeout
+    last = None
+    while True:
+        now = time.monotonic()
+        if now >= end:
+            break
+        rem = end - now
+        if last is not None and len(buf) >= min_bytes:
+            rem = min(rem, idle)
+        r, _, _ = select.select([fd], [], [], max(0.002, rem))
+        if r:
+            try:
+                chunk = os.read(fd, 4096)
+                if chunk:
+                    buf.extend(chunk)
+                    last = time.monotonic()
+            except BlockingIOError:
+                pass
+        elif last is not None and len(buf) >= min_bytes:
+            break
+    return bytes(buf)
+
+
+def tx_rx(fd: int, name: str, pkt: bytes, expect_len: int = 8, timeout: float = 2.0, quiet: bool = False) -> bytes:
+    off = 0
+    while off < len(pkt):
+        _, w, _ = select.select([], [fd], [], 2.0)
+        if not w:
+            raise RuntimeError(f"{name}: UART write timeout")
+        off += os.write(fd, pkt[off:])
+    rx = read_evt(fd, timeout=timeout, min_bytes=expect_len, idle=0.015)
+    if not quiet:
+        print(f"mt6639-bt: {name} -> rx({len(rx)}): {rx[:32].hex()}", flush=True)
+    return rx
+
+
+def derive_bdaddr() -> bytes:
+    try:
+        mid = open("/etc/machine-id", "rb").read().strip()
+    except OSError:
+        mid = b"xiaomi-pad-7s-pro-violin"
+    h = hashlib.sha256(b"mt6639-bt-bdaddr:" + mid).digest()
+    msb = (h[5] & 0xFE) | 0x02
+    return bytes([h[0], h[1], h[2], h[3], h[4], msb])
+
+
+def fmt_bdaddr(raw: bytes) -> str:
+    return ":".join(f"{b:02X}" for b in reversed(raw))
+
+
+def download_firmware(fd: int, fw_path: str) -> None:
+    data = open(fw_path, "rb").read()
+    sec_num = struct.unpack_from("<I", data, 32 + 12)[0]
+    secs = {}
+    for i in range(sec_num):
+        off = 96 + i * 64
+        secoff = struct.unpack_from("<I", data, off + 4)[0]
+        spec = data[off + 12 : off + 64]
+        _dladdr, dlsz, _keyidx, _align, sectype, _dlmode = struct.unpack_from("<IIIIII", spec, 0)
+        secs[sectype] = (secoff, dlsz, spec)
+
+    chunk_evt_ok = bytes([0x04, 0xE4, 0x05, 0x02, 0x01, 0x01, 0x00, 0x00])
+    total_bytes = 0
+    t0 = time.monotonic()
+
+    for stype in (0x2, 0x3, 0x80, 0x90, 0x10000):
+        if stype not in secs:
+            continue
+        secoff, dlsz, spec = secs[stype]
+        if dlsz == 0:
+            continue
+
+        payload_len = 52 + 2
+        hdr_cmd = (
+            bytes([0x01, 0x6F, 0xFC, (payload_len + 4) & 0xFF, 0x01, 0x01])
+            + struct.pack("<H", payload_len)
+            + bytes([0x00, 0x00])
+            + spec
+        )
+        rx = tx_rx(fd, f"DL_HDR_0x{stype:x}", hdr_cmd, expect_len=8, timeout=2.0, quiet=True)
+        if len(rx) < 8 or rx[:7] != chunk_evt_ok[:7]:
+            raise RuntimeError(f"DL_HDR 0x{stype:x} bad event: {rx.hex()}")
+        if rx[7] == 2:
+            continue
+        if rx[7] != 0:
+            raise RuntimeError(f"DL_HDR 0x{stype:x} unexpected status {rx[7]}")
+
+        pos = 0
+        chunk_sz = 1000
+        while pos < dlsz:
+            clen = min(chunk_sz, dlsz - pos)
+            if pos == 0:
+                flag = 3 if clen >= dlsz else 1
+            elif pos + clen >= dlsz:
+                flag = 3
+            else:
+                flag = 2
+            wmt_len = 1 + clen
+            acl_len = 4 + wmt_len
+            pkt = (
+                bytes([0x02, 0x6F, 0xFC])
+                + struct.pack("<H", acl_len)
+                + bytes([0x01, 0x01])
+                + struct.pack("<H", wmt_len)
+                + bytes([flag])
+                + data[secoff + pos : secoff + pos + clen]
+            )
+            rx = tx_rx(fd, f"DL_0x{stype:x}", pkt, expect_len=8, timeout=2.0, quiet=True)
+            if rx != chunk_evt_ok:
+                raise RuntimeError(f"DL 0x{stype:x} @ {pos} failed: {rx.hex()}")
+            pos += clen
+        total_bytes += dlsz
+
+    dt = time.monotonic() - t0
+    print(f"mt6639-bt: firmware downloaded ({total_bytes} bytes in {dt:.2f}s)", flush=True)
+
+
+def init_controller(baud: int, fw_path: str) -> None:
+    fd = os.open(TTY_DEV, os.O_RDWR | os.O_NOCTTY | os.O_NONBLOCK)
+    try:
+        set_uart(fd, baud, True)
+        time.sleep(0.03)
+        rx = tx_rx(fd, "PROBE_HCI_RESET", bytes([0x01, 0x03, 0x0C, 0x00]), expect_len=7, timeout=0.4, quiet=True)
+        if rx == bytes([0x04, 0x0E, 0x04, 0x01, 0x03, 0x0C, 0x00]):
+            print(f"mt6639-bt: controller already active at {baud} baud", flush=True)
+            return
+
+        set_uart(fd, 115200, False)
+        time.sleep(0.05)
+
+        query_ok = False
+        for attempt in range(5):
+            rx = tx_rx(fd, f"QUERY_UART[{attempt}]", bytes([0x01, 0x6F, 0xFC, 0x05, 0x01, 0x04, 0x01, 0x00, 0x02]), expect_len=13, timeout=1.0)
+            if rx.startswith(bytes([0x04, 0xE4, 0x0A, 0x02, 0x04])):
+                query_ok = True
+                break
+            time.sleep(0.2)
+        if not query_ok:
+            raise RuntimeError("MT6639 ROM did not respond to WMT_QUERY_UART")
+
+        rx = tx_rx(fd, "ENABLE_CTSRTS", bytes([
+            0x01, 0x6F, 0xFC, 0x2C, 0x01, 0x08, 0x28, 0x00,
+            0x01, 0x01, 0x00, 0x03, 0x10, 0x00, 0x09, 0x80,
+            0x02, 0x00, 0x00, 0x00, 0xFF, 0xFF, 0xFF, 0xFF,
+            0x34, 0x53, 0x00, 0x70, 0x00, 0x00, 0x02, 0x00,
+            0xFF, 0xFF, 0xFF, 0xFF, 0x44, 0x53, 0x00, 0x70,
+            0x00, 0x00, 0x04, 0x00, 0xFF, 0xFF, 0xFF, 0xFF,
+        ]), expect_len=11, timeout=2.0)
+        if not rx.startswith(bytes([0x04, 0xE4, 0x08, 0x02, 0x08])):
+            raise RuntimeError(f"ENABLE_CTSRTS failed: {rx.hex()}")
+
+        rx = tx_rx(fd, f"SET_UART_{baud}", build_set_uart_cmd(baud, hw_fc=True, rhw_en=False), expect_len=9, timeout=2.0)
+        if not rx.startswith(bytes([0x04, 0xE4, 0x06, 0x02, 0x04])):
+            raise RuntimeError(f"SET_UART failed: {rx.hex()}")
+
+        set_uart(fd, baud, True)
+        time.sleep(0.05)
+
+        rx = tx_rx(fd, "WAKEUP_PRE", bytes([0x01, 0x6F, 0xFC, 0x01, 0xFF]), expect_len=9, timeout=2.0)
+        if not rx.startswith(bytes([0x04, 0xE4, 0x06, 0x02, 0x03])):
+            raise RuntimeError(f"WAKEUP_PRE failed: {rx.hex()}")
+
+        download_firmware(fd, fw_path)
+
+        rx = tx_rx(fd, "SET_UART_POST", build_set_uart_cmd(baud, hw_fc=True, rhw_en=True), expect_len=9, timeout=2.0)
+        if not rx.startswith(bytes([0x04, 0xE4, 0x06, 0x02, 0x04])):
+            raise RuntimeError(f"SET_UART_POST failed: {rx.hex()}")
+
+        rx = tx_rx(fd, "WAKEUP_POST", bytes([0x01, 0x6F, 0xFC, 0x01, 0xFF]), expect_len=9, timeout=2.0)
+        if not rx.startswith(bytes([0x04, 0xE4])):
+            raise RuntimeError(f"WAKEUP_POST failed: {rx.hex()}")
+
+        time.sleep(0.1)
+        rx = tx_rx(fd, "WMT_POWER_ON", bytes([0x01, 0x6F, 0xFC, 0x06, 0x01, 0x06, 0x02, 0x00, 0x00, 0x01]), expect_len=8, timeout=5.0)
+        if rx != bytes([0x04, 0xE4, 0x05, 0x02, 0x06, 0x01, 0x00, 0x00]):
+            raise RuntimeError(f"WMT_POWER_ON failed: {rx.hex()}")
+
+        rx = tx_rx(fd, "HCI_RESET", bytes([0x01, 0x03, 0x0C, 0x00]), expect_len=7, timeout=2.0)
+        if rx != bytes([0x04, 0x0E, 0x04, 0x01, 0x03, 0x0C, 0x00]):
+            raise RuntimeError(f"HCI_RESET failed: {rx.hex()}")
+
+        rx = tx_rx(fd, "HCI_READ_BD_ADDR", bytes([0x01, 0x09, 0x10, 0x00]), expect_len=13, timeout=2.0)
+        if len(rx) >= 13 and rx[7:13] in (bytes([0x01, 0x39, 0x66, 0x46, 0x00, 0x00]), bytes(6)):
+            bd = derive_bdaddr()
+            rx2 = tx_rx(fd, "HCI_MTK_SET_BDADDR", bytes([0x01, 0x1A, 0xFC, 0x06]) + bd, expect_len=7, timeout=2.0)
+            if rx2 == bytes([0x04, 0x0E, 0x04, 0x01, 0x1A, 0xFC, 0x00]):
+                tx_rx(fd, "HCI_RESET_BDADDR", bytes([0x01, 0x03, 0x0C, 0x00]), expect_len=7, timeout=2.0, quiet=True)
+                print(f"mt6639-bt: configured deterministic BD_ADDR {fmt_bdaddr(bd)}", flush=True)
+    finally:
+        os.close(fd)
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--baud", type=int, default=3000000, choices=sorted(BAUD_MAP.keys()))
+    ap.add_argument("--firmware", default=FW_PATH)
+    ap.add_argument("--no-attach", action="store_true")
+    args = ap.parse_args()
+
+    init_controller(args.baud, args.firmware)
+    if args.no_attach:
+        return
+    print(f"mt6639-bt: attaching {TTY_DEV} as H4 HCI @ {args.baud} baud", flush=True)
+    os.execv(BTATTACH, [BTATTACH, "-B", TTY_DEV, "-P", "h4", "-S", str(args.baud)])
+
+
+if __name__ == "__main__":
+    main()
