@@ -575,6 +575,14 @@ config I2C_DESIGNWARE_CORE
 	  To compile the driver as a module, choose M here: the module will be
 	  called i2c-designware-core.
 
+config I2C_XRING_DW
+	tristate "Xiaomi XRING O1 DesignWare I2C10 controller"
+	depends on OF && COMMON_CLK && RESET_CONTROLLER
+	select I2C_DESIGNWARE_CORE
+	help
+	  Say Y here to enable Xiaomi XRING O1 DesignWare I2C10 (POGO keyboard
+	  and trackpad bus) support without probing unported SoC I2C busses.
+
 if I2C_DESIGNWARE_CORE
 
 config I2C_DESIGNWARE_PLATFORM

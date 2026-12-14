@@ -979,6 +979,9 @@ static void i2c_dw_unprepare_recovery(struct i2c_adapter *adap)
 static int i2c_dw_init_recovery_info(struct dw_i2c_dev *dev)
 {
 	struct i2c_bus_recovery_info *rinfo = &dev->rinfo;
+
+	if (dev->flags & ACCESS_NO_RECOVERY)
+		return 0;
 	struct i2c_adapter *adap = &dev->adapter;
 	struct gpio_desc *gpio;
 

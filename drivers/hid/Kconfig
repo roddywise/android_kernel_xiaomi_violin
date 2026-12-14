@@ -1525,6 +1525,14 @@ endmenu
 
 source "drivers/hid/bpf/Kconfig"
 
+config HID_NANOSIC_VIOLIN
+	tristate "Xiaomi Pad 7S Pro Nanosic 8030 POGO Keyboard & Trackpad"
+	depends on I2C && HID && GPIOLIB && XRING_RSP && XRING_REBOOT_MODE
+	select HID_MULTITOUCH
+	help
+	  Support for the Xiaomi Pad 7S Pro (violin) POGO Floating Keyboard
+	  and Multi-Touch Trackpad connected via the Nanosic 8030 MCU over I2C10.
+
 source "drivers/hid/i2c-hid/Kconfig"
 
 source "drivers/hid/intel-ish-hid/Kconfig"

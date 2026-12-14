@@ -234,4 +234,11 @@ config USB_DWC3_GOOGLE
 	  To compile this driver as a module, choose M here: the
 	  module will be called dwc3-google.ko.
 
+config USB_DWC3_XRING
+	tristate "Xiaomi XRING O1 Platform"
+	depends on OF
+	help
+	  Support the DesignWare USB3 DRD controller in Xiaomi XRING O1 SoCs
+	  (e.g., Xiaomi Pad 7S Pro) in USB 2.0 High-Speed gadget mode.
+
 endif

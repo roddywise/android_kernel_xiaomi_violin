@@ -592,6 +592,12 @@ static struct gpio_desc *of_find_gpio_rename(struct device_node *np,
 		 */
 		{ "fcs,int_n",	NULL,		"fcs,fusb302" },
 #endif
+		/* Xiaomi Pad 7S Pro Nanosic 8030 POGO keyboard MCU */
+		{ "irq_pin", NULL, "nanosic,803" },
+		{ "reset_pin", NULL, "nanosic,803" },
+		{ "status_pin", NULL, "nanosic,803" },
+		{ "sleep_pin", NULL, "nanosic,803" },
+		{ "i2c_ls_en_pin", NULL, "nanosic,803" },
 	};
 	struct gpio_desc *desc;
 	const char *legacy_id;
