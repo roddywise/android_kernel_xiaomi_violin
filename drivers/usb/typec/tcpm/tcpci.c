@@ -524,6 +524,15 @@ static bool tcpci_is_vbus_vsafe0v(struct tcpc_dev *tcpc)
 	return !!(reg & TCPC_EXTENDED_STATUS_VSAFE0V);
 }
 
+static int tcpci_set_current_limit(struct tcpc_dev *tcpc, u32 max_ma, u32 mv)
+{
+	struct tcpci *tcpci = tcpc_to_tcpci(tcpc);
+
+	if (tcpci->data->set_current_limit)
+		return tcpci->data->set_current_limit(tcpci, tcpci->data, max_ma, mv);
+	return 0;
+}
+
 static int tcpci_set_vbus(struct tcpc_dev *tcpc, bool source, bool sink)
 {
 	struct tcpci *tcpci = tcpc_to_tcpci(tcpc);
@@ -588,7 +597,7 @@ static int tcpci_pd_transmit(struct tcpc_dev *tcpc, enum tcpm_transmit_type type
 		u8 pos = 0;
 
 		/* Payload + header + TCPC_TX_BYTE_CNT */
-		buf[pos++] = cnt + 2;
+		buf[pos++] = cnt + 2 + (tcpci->data->tx_byte_cnt_inc_crc ? 4 : 0);
 
 		if (msg)
 			memcpy(&buf[pos], &msg->header, sizeof(msg->header));
@@ -603,7 +612,7 @@ static int tcpci_pd_transmit(struct tcpc_dev *tcpc, enum tcpm_transmit_type type
 		if (ret < 0)
 			return ret;
 	} else {
-		ret = regmap_write(tcpci->regmap, TCPC_TX_BYTE_CNT, cnt + 2);
+		ret = regmap_write(tcpci->regmap, TCPC_TX_BYTE_CNT, cnt + 2 + (tcpci->data->tx_byte_cnt_inc_crc ? 4 : 0));
 		if (ret < 0)
 			return ret;
 
@@ -832,8 +841,11 @@ static int tcpci_parse_config(struct tcpci *tcpci)
 {
 	tcpci->controls_vbus = true; /* XXX */
 
-	tcpci->tcpc.fwnode = device_get_named_child_node(tcpci->dev,
-							 "connector");
+	if (tcpci->data->fwnode)
+		tcpci->tcpc.fwnode = fwnode_handle_get(tcpci->data->fwnode);
+	else
+		tcpci->tcpc.fwnode = device_get_named_child_node(tcpci->dev,
+								 "connector");
 	if (!tcpci->tcpc.fwnode) {
 		dev_err(tcpci->dev, "Can't find connector node.\n");
 		return -EINVAL;
@@ -858,6 +870,8 @@ struct tcpci *tcpci_register_port(struct device *dev, struct tcpci_data *data)
 	tcpci->tcpc.init = tcpci_init;
 	tcpci->tcpc.get_vbus = tcpci_get_vbus;
 	tcpci->tcpc.set_vbus = tcpci_set_vbus;
+	if (tcpci->data->set_current_limit)
+		tcpci->tcpc.set_current_limit = tcpci_set_current_limit;
 	tcpci->tcpc.set_cc = tcpci_set_cc;
 	tcpci->tcpc.apply_rc = tcpci_apply_rc;
 	tcpci->tcpc.get_cc = tcpci_get_cc;

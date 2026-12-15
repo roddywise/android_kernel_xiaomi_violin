@@ -1202,4 +1202,11 @@ config MACSMC_POWER
 
 	  Say Y or M here if you have an Apple Silicon based Mac.
 
+config CHARGER_SC6601A
+	tristate "Southchip SC6601A Buck Charger"
+	depends on I2C
+	help
+	  Say Y here to enable the Southchip SC6601A buck charger and ADC
+	  telemetry driver used on Xiaomi Pad 7S Pro (XRING O1).
+
 endif # POWER_SUPPLY

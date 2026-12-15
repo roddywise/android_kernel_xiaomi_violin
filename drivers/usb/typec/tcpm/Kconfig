@@ -91,4 +91,11 @@ config TYPEC_QCOM_PMIC
 	  This driver enables Type-C role switching, orientation, Alternate
 	  mode and Power Delivery support both for VBUS and VCONN.
 
+config TYPEC_TCPCI_SC660X
+	tristate "Southchip SC660x Type-C Port Controller driver"
+	depends on TYPEC_TCPCI
+	help
+	  Southchip SC660x USB-C TCPCI v1.0 Power Delivery controller driver
+	  used on Xiaomi Pad 7S Pro (XRING O1).
+
 endif # TYPEC_TCPM

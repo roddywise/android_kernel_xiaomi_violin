@@ -22,8 +22,10 @@
 
 #include "i2c-designware-core.h"
 
+#define XR_DW_I2C6_PHYS		0xec106000ULL
 #define XR_DW_I2C10_PHYS	0xec10a000ULL
 #define XR_DW_I2C12_PHYS	0xec10c000ULL
+#define XR_DW_I2C20_PHYS	0xec10e000ULL
 
 static u32 xr_dw_i2c_get_clk_rate_khz(struct dw_i2c_dev *dev)
 {
@@ -47,12 +49,18 @@ static int xr_dw_i2c_probe(struct platform_device *pdev)
 	res = platform_get_resource(pdev, IORESOURCE_MEM, 0);
 	if (!res)
 		return -ENODEV;
-	if (res->start == XR_DW_I2C10_PHYS) {
+	if (res->start == XR_DW_I2C6_PHYS) {
+		pclk_name = "pclk_i2c6";
+		clk_name = "clk_i2c6";
+	} else if (res->start == XR_DW_I2C10_PHYS) {
 		pclk_name = "pclk_i2c10";
 		clk_name = "clk_i2c10";
 	} else if (res->start == XR_DW_I2C12_PHYS) {
 		pclk_name = "pclk_i2c12";
 		clk_name = "clk_i2c12";
+	} else if (res->start == XR_DW_I2C20_PHYS) {
+		pclk_name = "pclk_i2c20";
+		clk_name = "clk_i2c20";
 	} else {
 		return -ENODEV;
 	}
@@ -111,6 +119,11 @@ static int xr_dw_i2c_probe(struct platform_device *pdev)
 	ret = i2c_dw_fw_parse_and_configure(dev);
 	if (ret)
 		return ret;
+
+	/* BQ27Z561 fuel gauge on I2C20 is rated for 400 kHz Fast Mode */
+	if (res->start == XR_DW_I2C20_PHYS &&
+	    dev->timings.bus_freq_hz > I2C_MAX_FAST_MODE_FREQ)
+		dev->timings.bus_freq_hz = I2C_MAX_FAST_MODE_FREQ;
 
 	/* Match Xiaomi O1 DT tHD,DAT (160ns for FM+, 300ns otherwise) */
 	if (!dev->timings.sda_hold_ns)
