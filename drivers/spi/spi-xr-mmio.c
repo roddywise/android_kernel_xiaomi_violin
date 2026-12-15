@@ -93,8 +93,8 @@ static int xr_spi_mmio_probe(struct platform_device *pdev)
 	if (IS_ERR(xsm->prstc))
 		return dev_err_probe(dev, PTR_ERR(xsm->prstc), "failed to get prst\n");
 
-	/* Set SPI_DMAC base clock = 491.52 MHz / 6 = 81.92 MHz (within crg-div 5..64) */
-	ret = clk_set_rate(xsm->clk_div, 81920000);
+	/* Set SPI_DMAC base clock = 491.52 MHz / 5 = 98.304 MHz (within crg-div 5..64) */
+	ret = clk_set_rate(xsm->clk_div, 98304000);
 	if (ret)
 		dev_warn(dev, "clk_div set_rate failed (%d), using current rate\n", ret);
 
@@ -119,7 +119,7 @@ static int xr_spi_mmio_probe(struct platform_device *pdev)
 	dws->bus_num = pdev->id;
 	dws->max_freq = clk_get_rate(xsm->clk_div);
 	if (!dws->max_freq)
-		dws->max_freq = 81920000;
+		dws->max_freq = 98304000;
 
 	if (device_property_read_u32(dev, "reg-io-width", &dws->reg_io_width))
 		dws->reg_io_width = 4;

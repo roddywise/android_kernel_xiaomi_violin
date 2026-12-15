@@ -23,6 +23,7 @@
 #include <linux/of.h>
 #include <linux/pinctrl/consumer.h>
 #include <linux/slab.h>
+#include <linux/sched.h>
 #include <linux/spi/spi.h>
 #include <linux/workqueue.h>
 
@@ -81,9 +82,13 @@ static int thresh = 140;	/* Peak delta threshold above baseline */
 module_param(thresh, int, 0644);
 MODULE_PARM_DESC(thresh, "Touch detection threshold in raw capacitance counts");
 
-static int polarity = 0;	/* 0=auto, 1=positive delta, -1=negative delta */
+static int polarity = 1;	/* 1=positive delta (O81A NT36536), -1=negative, 0=auto */
 module_param(polarity, int, 0644);
-MODULE_PARM_DESC(polarity, "Mutual capacitance signal polarity (0=auto, 1=pos, -1=neg)");
+MODULE_PARM_DESC(polarity, "Mutual capacitance signal polarity (1=pos default, -1=neg, 0=auto)");
+
+static bool verify_crc = true;
+module_param(verify_crc, bool, 0644);
+MODULE_PARM_DESC(verify_crc, "Verify XM-HTC 16-bit payload checksum on every SPI frame (default true)");
 
 static int debug_frames = 5;	/* Log first N valid frames for live telemetry */
 module_param(debug_frames, int, 0644);
@@ -116,6 +121,9 @@ struct nvt_violin_ts {
 
 	/* Adaptive 2D capacitance baseline tracker */
 	u32 frame_cnt;
+	u32 bad_crc_cnt;
+	u32 base_frames;
+	u32 base_target_frames;
 	int num_rows;
 	int num_cols;
 	bool base_ready;
@@ -123,7 +131,26 @@ struct nvt_violin_ts {
 	s16 base[MAX_ROWS][MAX_COLS];
 	s16 diff[MAX_ROWS][MAX_COLS];
 	int detected_pol;
+
+	/* 2-frame onset debounce & active contact memory */
+	int prev_n_cand;
+	int prev_cand_r[MAX_CONTACTS];
+	int prev_cand_c[MAX_CONTACTS];
+	int active_n;
+	int active_r[MAX_CONTACTS];
+	int active_c[MAX_CONTACTS];
 };
+
+static u16 nvt_xm_htc_cal_checksum(const u8 *data, size_t n_u16)
+{
+	u32 sum = 0;
+	size_t i;
+
+	for (i = 0; i < n_u16; i++)
+		sum += (u16)data[i * 2] | ((u16)data[i * 2 + 1] << 8);
+
+	return (u16)((~sum) + 1);
+}
 
 static inline u32 get_u32_le(const u8 *p)
 {
@@ -531,16 +558,27 @@ static int nvt_get_poll_info(struct nvt_violin_ts *ts)
 /*
  * Adaptive-baseline 2D blob/centroid multitouch tracker for 40x60 mutual cap matrix
  */
+static void nvt_release_all_contacts(struct nvt_violin_ts *ts)
+{
+	if (!ts->active_n)
+		return;
+	input_mt_sync_frame(ts->input_dev);
+	input_sync(ts->input_dev);
+	ts->active_n = 0;
+}
+
 static void nvt_process_cap_matrix(struct nvt_violin_ts *ts, const s16 *raw,
 				   int rows, int cols, u8 frame_type)
 {
 	struct input_mt_pos pos[MAX_CONTACTS];
 	int slots[MAX_CONTACTS];
+	int cand_r[MAX_CONTACTS], cand_c[MAX_CONTACTS], cand_v[MAX_CONTACTS];
 	int peak_r[MAX_CONTACTS], peak_c[MAX_CONTACTS], peak_v[MAX_CONTACTS];
-	int n_peaks = 0;
+	int n_cand = 0, n_peaks = 0;
 	int r, c, i, j;
 	s32 max_pos = 0, max_neg = 0;
 	int max_pr = 0, max_pc = 0;
+	int shifted_cells = 0;
 	int pol;
 
 	if (rows <= 0 || cols <= 0 || rows > MAX_ROWS || cols > MAX_COLS)
@@ -550,25 +588,32 @@ static void nvt_process_cap_matrix(struct nvt_violin_ts *ts, const s16 *raw,
 		ts->num_rows = rows;
 		ts->num_cols = cols;
 		ts->frame_cnt = 0;
+		ts->base_frames = 0;
+		ts->base_target_frames = 8;
 		ts->base_ready = false;
+		ts->prev_n_cand = 0;
+		nvt_release_all_contacts(ts);
 		memset(ts->base_acc, 0, sizeof(ts->base_acc));
 	}
 
 	ts->frame_cnt++;
 
-	/* Calibrate initial baseline over first 8 frames */
+	/* Calibrate baseline (8 frames at boot, 4 frames on TDDI mode-switch recal) */
 	if (!ts->base_ready) {
+		u32 target = ts->base_target_frames ? ts->base_target_frames : 8;
+
 		for (r = 0; r < rows; r++)
 			for (c = 0; c < cols; c++)
 				ts->base_acc[r][c] += raw[r * cols + c];
-		if (ts->frame_cnt >= 8) {
+		ts->base_frames++;
+		if (ts->base_frames >= target) {
 			for (r = 0; r < rows; r++)
 				for (c = 0; c < cols; c++)
-					ts->base[r][c] = (s16)(ts->base_acc[r][c] / 8);
+					ts->base[r][c] = (s16)(ts->base_acc[r][c] / (s32)target);
 			ts->base_ready = true;
 			dev_info(&ts->spi->dev,
-				 "baseline calibrated (%dx%d, center_raw=%d)\n",
-				 rows, cols, ts->base[rows / 2][cols / 2]);
+				 "baseline calibrated (%dx%d, frames=%u, center_raw=%d)\n",
+				 rows, cols, target, ts->base[rows / 2][cols / 2]);
 		}
 		return;
 	}
@@ -577,6 +622,8 @@ static void nvt_process_cap_matrix(struct nvt_violin_ts *ts, const s16 *raw,
 		for (c = 0; c < cols; c++) {
 			s32 d = (s32)raw[r * cols + c] - (s32)ts->base[r][c];
 
+			if (abs(d) >= thresh / 2)
+				shifted_cells++;
 			ts->diff[r][c] = (s16)clamp_t(s32, d, -32000, 32000);
 			if (d > max_pos) {
 				max_pos = d;
@@ -586,6 +633,24 @@ static void nvt_process_cap_matrix(struct nvt_violin_ts *ts, const s16 *raw,
 			if (-d > max_neg)
 				max_neg = -d;
 		}
+	}
+
+	/*
+	 * TDDI display refresh-rate switches (e.g. 144 <-> 120 <-> 60 Hz) or
+	 * charger plug transients can shift the entire 40x60 baseline globally.
+	 * If >25% of all cells jump simultaneously, lift contacts & recalibrate.
+	 */
+	if (shifted_cells > (rows * cols) / 4) {
+		dev_info_ratelimited(&ts->spi->dev,
+				     "global baseline shift (%d/%d cells), recalibrating\n",
+				     shifted_cells, rows * cols);
+		nvt_release_all_contacts(ts);
+		ts->prev_n_cand = 0;
+		ts->base_ready = false;
+		ts->base_frames = 0;
+		ts->base_target_frames = 4;
+		memset(ts->base_acc, 0, sizeof(ts->base_acc));
+		return;
 	}
 
 	if (polarity != 0) {
@@ -607,13 +672,14 @@ static void nvt_process_cap_matrix(struct nvt_violin_ts *ts, const s16 *raw,
 				ts->base[r][c] += (raw[r * cols + c] - ts->base[r][c]) >> 4;
 	}
 
-	/* Find local 2D maxima above threshold */
+	/* Find local 2D finger clusters above threshold (reject isolated 1-cell spikes) */
 	for (r = 0; r < rows; r++) {
 		for (c = 0; c < cols; c++) {
 			int val = pol * ts->diff[r][c];
+			int adj_cnt = 0;
 			bool is_peak = true;
 
-			if (val < thresh)
+			if (val < thresh || val > 12000)
 				continue;
 
 			for (i = max(0, r - 1); i <= min(rows - 1, r + 1) && is_peak; i++) {
@@ -624,18 +690,20 @@ static void nvt_process_cap_matrix(struct nvt_violin_ts *ts, const s16 *raw,
 						is_peak = false;
 						break;
 					}
+					if ((i != r || j != c) && nb >= thresh / 4)
+						adj_cnt++;
 				}
 			}
-			if (!is_peak)
+			if (!is_peak || (adj_cnt < 1 && val < thresh * 3))
 				continue;
 
 			/* Merge peaks closer than 3 cells */
-			for (i = 0; i < n_peaks; i++) {
-				if (abs(peak_r[i] - r) <= 3 && abs(peak_c[i] - c) <= 3) {
-					if (val > peak_v[i]) {
-						peak_r[i] = r;
-						peak_c[i] = c;
-						peak_v[i] = val;
+			for (i = 0; i < n_cand; i++) {
+				if (abs(cand_r[i] - r) <= 3 && abs(cand_c[i] - c) <= 3) {
+					if (val > cand_v[i]) {
+						cand_r[i] = r;
+						cand_c[i] = c;
+						cand_v[i] = val;
 					}
 					is_peak = false;
 					break;
@@ -644,13 +712,52 @@ static void nvt_process_cap_matrix(struct nvt_violin_ts *ts, const s16 *raw,
 			if (!is_peak)
 				continue;
 
-			if (n_peaks < MAX_CONTACTS) {
-				peak_r[n_peaks] = r;
-				peak_c[n_peaks] = c;
-				peak_v[n_peaks] = val;
-				n_peaks++;
+			if (n_cand < MAX_CONTACTS) {
+				cand_r[n_cand] = r;
+				cand_c[n_cand] = c;
+				cand_v[n_cand] = val;
+				n_cand++;
 			}
 		}
+	}
+
+	/* 2-frame onset debounce: new contact must persist across 2 consecutive frames */
+	for (i = 0; i < n_cand; i++) {
+		bool confirmed = false;
+
+		for (j = 0; j < ts->active_n; j++) {
+			if (abs(cand_r[i] - ts->active_r[j]) <= 5 &&
+			    abs(cand_c[i] - ts->active_c[j]) <= 5) {
+				confirmed = true;
+				break;
+			}
+		}
+		if (!confirmed) {
+			for (j = 0; j < ts->prev_n_cand; j++) {
+				if (abs(cand_r[i] - ts->prev_cand_r[j]) <= 4 &&
+				    abs(cand_c[i] - ts->prev_cand_c[j]) <= 4) {
+					confirmed = true;
+					break;
+				}
+			}
+		}
+		if (confirmed && n_peaks < MAX_CONTACTS) {
+			peak_r[n_peaks] = cand_r[i];
+			peak_c[n_peaks] = cand_c[i];
+			peak_v[n_peaks] = cand_v[i];
+			n_peaks++;
+		}
+	}
+
+	ts->prev_n_cand = n_cand;
+	for (i = 0; i < n_cand; i++) {
+		ts->prev_cand_r[i] = cand_r[i];
+		ts->prev_cand_c[i] = cand_c[i];
+	}
+	ts->active_n = n_peaks;
+	for (i = 0; i < n_peaks; i++) {
+		ts->active_r[i] = peak_r[i];
+		ts->active_c[i] = peak_c[i];
 	}
 
 	/* Compute 5x5 sub-pixel weighted centroids and map to 3200x2136 */
@@ -696,9 +803,9 @@ static void nvt_process_cap_matrix(struct nvt_violin_ts *ts, const s16 *raw,
 	if (debug_frames > 0) {
 		debug_frames--;
 		dev_info(&ts->spi->dev,
-			 "frame#%u type=%u %dx%d max_pos=%d@(%d,%d) max_neg=%d pol=%d orient=%d contacts=%d\n",
+			 "frame#%u type=%u %dx%d max_pos=%d@(%d,%d) max_neg=%d pol=%d orient=%d contacts=%d bad_crc=%u\n",
 			 ts->frame_cnt, frame_type, rows, cols, max_pos, max_pr, max_pc,
-			 max_neg, pol, orient, n_peaks);
+			 max_neg, pol, orient, n_peaks, ts->bad_crc_cnt);
 	}
 
 	input_mt_assign_slots(ts->input_dev, slots, pos, n_peaks, 0);
@@ -717,6 +824,12 @@ static void nvt_process_cap_matrix(struct nvt_violin_ts *ts, const s16 *raw,
 static irqreturn_t nvt_irq_thread(int irq, void *dev_id)
 {
 	struct nvt_violin_ts *ts = dev_id;
+	static bool rt_set;
+
+	if (unlikely(!rt_set)) {
+		sched_set_fifo(current);
+		rt_set = true;
+	}
 	u8 *pkt;
 	u8 proto_type, num_col, num_row, frame_type;
 	u16 crc, crc_r;
@@ -740,8 +853,23 @@ static irqreturn_t nvt_irq_thread(int irq, void *dev_id)
 	crc_r_len = (s32)get_u32_le(pkt + 16);
 
 	if (((crc_len != XM_HTC_FINGER_CRC_LEN && crc_len != XM_HTC_STYLUS_CRC_LEN) ||
-	     crc_r != (u16)(~crc) || crc_r_len != ~crc_len) && proto_type != 0xFF)
+	     crc_r != (u16)(~crc) || crc_r_len != ~crc_len) && proto_type != 0xFF) {
+		ts->bad_crc_cnt++;
 		return IRQ_HANDLED;
+	}
+
+	if (verify_crc && proto_type != 0xFF && crc_len > 0 &&
+	    20 + (size_t)crc_len * 4 <= ts->frame_len) {
+		u16 crc_cal = nvt_xm_htc_cal_checksum(pkt + 20, (size_t)crc_len * 2);
+
+		if (crc_cal != crc) {
+			ts->bad_crc_cnt++;
+			dev_dbg_ratelimited(&ts->spi->dev,
+					    "SPI frame payload checksum mismatch (hdr=0x%04x calc=0x%04x bad=%u)\n",
+					    crc, crc_cal, ts->bad_crc_cnt);
+			return IRQ_HANDLED;
+		}
+	}
 
 	num_col = pkt[48];
 	num_row = pkt[49];
@@ -842,8 +970,8 @@ static int nvt_violin_probe(struct spi_device *spi)
 
 	spi->bits_per_word = 8;
 	spi->mode = SPI_MODE_0;
-	if (!spi->max_speed_hz || spi->max_speed_hz > 9600000)
-		spi->max_speed_hz = 9600000;
+	if (!spi->max_speed_hz || spi->max_speed_hz > 19200000)
+		spi->max_speed_hz = 19200000;
 	ret = spi_setup(spi);
 	if (ret)
 		return dev_err_probe(dev, ret, "spi_setup failed\n");
