@@ -6,6 +6,7 @@
 #include <linux/devfreq_cooling.h>
 #include <linux/platform_device.h>
 #include <linux/pm_opp.h>
+#include <soc/xring/xr_gpu_pwr.h>
 
 #include <drm/drm_managed.h>
 #include <drm/drm_print.h>
@@ -63,6 +64,7 @@ static void panthor_devfreq_update_utilization(struct panthor_devfreq *pdevfreq)
 static int panthor_devfreq_target(struct device *dev, unsigned long *freq,
 				  u32 flags)
 {
+	struct panthor_device *ptdev = dev_get_drvdata(dev);
 	struct dev_pm_opp *opp;
 	int err;
 
@@ -70,6 +72,9 @@ static int panthor_devfreq_target(struct device *dev, unsigned long *freq,
 	if (IS_ERR(opp))
 		return PTR_ERR(opp);
 	dev_pm_opp_put(opp);
+
+	if (ptdev->soc_data && ptdev->soc_data->xring_o1)
+		return xr_gpu_dvfs_set_rate(*freq);
 
 	err = dev_pm_opp_set_rate(dev, *freq);
 
@@ -90,7 +95,10 @@ static int panthor_devfreq_get_dev_status(struct device *dev,
 	struct panthor_devfreq *pdevfreq = ptdev->devfreq;
 	unsigned long irqflags;
 
-	status->current_frequency = clk_get_rate(ptdev->clks.core);
+	if (ptdev->soc_data && ptdev->soc_data->xring_o1)
+		status->current_frequency = xr_gpu_dvfs_get_rate();
+	else
+		status->current_frequency = clk_get_rate(ptdev->clks.core);
 
 	spin_lock_irqsave(&pdevfreq->lock, irqflags);
 
@@ -117,7 +125,10 @@ static int panthor_devfreq_get_cur_freq(struct device *dev, unsigned long *freq)
 {
 	struct panthor_device *ptdev = dev_get_drvdata(dev);
 
-	*freq = clk_get_rate(ptdev->clks.core);
+	if (ptdev->soc_data && ptdev->soc_data->xring_o1)
+		*freq = xr_gpu_dvfs_get_rate();
+	else
+		*freq = clk_get_rate(ptdev->clks.core);
 
 	return 0;
 }
@@ -156,6 +167,61 @@ int panthor_devfreq_init(struct panthor_device *ptdev)
 
 	if (ptdev->soc_data && ptdev->soc_data->skip_devfreq) {
 		ptdev->fast_rate = 1392000000UL;
+		return 0;
+	}
+
+	if (ptdev->soc_data && ptdev->soc_data->xring_o1) {
+		if (!xr_gpu_dvfs_ready()) {
+			drm_warn(&ptdev->base, "XRING GPU DVFS voter not ready, using fixed rate\n");
+			ptdev->fast_rate = 1392000000UL;
+			return 0;
+		}
+		ret = devm_pm_opp_of_add_table(dev);
+		if (ret) {
+			drm_warn(&ptdev->base, "XRING GPU OPP table init failed (%d)\n", ret);
+			ptdev->fast_rate = 1392000000UL;
+			return 0;
+		}
+		cur_freq = xr_gpu_dvfs_get_rate();
+		opp = dev_pm_opp_find_freq_ceil(dev, &cur_freq);
+		if (IS_ERR(opp)) {
+			cur_freq = 0;
+			opp = dev_pm_opp_find_freq_ceil(dev, &cur_freq);
+		}
+		if (IS_ERR(opp)) {
+			ptdev->fast_rate = 1392000000UL;
+			return 0;
+		}
+		dev_pm_opp_put(opp);
+		panthor_devfreq_profile.initial_freq = cur_freq;
+		xr_gpu_dvfs_set_rate(cur_freq);
+
+		freq = ULONG_MAX;
+		opp = dev_pm_opp_find_freq_floor(dev, &freq);
+		if (!IS_ERR(opp)) {
+			ptdev->fast_rate = freq;
+			dev_pm_opp_put(opp);
+		} else {
+			ptdev->fast_rate = 1392000000UL;
+		}
+
+		pdevfreq->gov_data.upthreshold = 45;
+		pdevfreq->gov_data.downdifferential = 5;
+		spin_lock_init(&pdevfreq->lock);
+		pdevfreq->time_last_update = ktime_get();
+
+		pdevfreq->devfreq = devm_devfreq_add_device(dev, &panthor_devfreq_profile,
+							    DEVFREQ_GOV_SIMPLE_ONDEMAND,
+							    &pdevfreq->gov_data);
+		if (IS_ERR(pdevfreq->devfreq)) {
+			drm_warn(&ptdev->base, "XRING GPU devfreq add failed (%ld)\n",
+				 PTR_ERR(pdevfreq->devfreq));
+			pdevfreq->devfreq = NULL;
+			return 0;
+		}
+		drm_info(&ptdev->base,
+			 "XRING O1 GPU DVFS active (init=%lu MHz, max=%lu MHz)\n",
+			 cur_freq / 1000000UL, ptdev->fast_rate / 1000000UL);
 		return 0;
 	}
 

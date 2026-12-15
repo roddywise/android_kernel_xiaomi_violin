@@ -1884,7 +1884,6 @@ static const struct panthor_soc_data soc_data_mediatek_mt8196 = {
 #ifdef CONFIG_XRING_GPU_PWR
 static const struct panthor_soc_data soc_data_xring_o1 = {
 	.no_clocks = true,
-	.skip_devfreq = true,
 	.xring_o1 = true,
 };
 #endif

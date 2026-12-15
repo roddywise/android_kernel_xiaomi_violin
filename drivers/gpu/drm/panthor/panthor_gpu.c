@@ -86,6 +86,31 @@ static void panthor_gpu_l2_config_set(struct panthor_device *ptdev)
 	gpu_write(gpu->iomem, GPU_L2_CONFIG, l2_config);
 }
 
+static void panthor_gpu_shader_config_set(struct panthor_device *ptdev)
+{
+	struct panthor_gpu *gpu = ptdev->gpu;
+	const struct panthor_soc_data *data = ptdev->soc_data;
+	u32 old_val, val, readback;
+
+	if (!data || !data->xring_o1)
+		return;
+
+	/*
+	 * Xiaomi XRING O1 (Mali-G925-Immortalis r0p1) requires disabling
+	 * hardware CRC on AFBC-compressed surfaces (SC_DISABLE_CRC_AFBC_COMPRESSED)
+	 * to prevent random bright pixel sparkles / tile corruption, plus
+	 * enabling TLS hashing matching stock avalon_r49p1 kbase quirks.
+	 */
+	old_val = gpu_read(gpu->iomem, GPU_SHADER_CONFIG);
+	val = old_val | GPU_SHADER_CONFIG_DISABLE_CRC_AFBC |
+	      GPU_SHADER_CONFIG_TLS_HASH_ENABLE;
+	gpu_write(gpu->iomem, GPU_SHADER_CONFIG, val);
+	readback = gpu_read(gpu->iomem, GPU_SHADER_CONFIG);
+	drm_info_once(&ptdev->base,
+		      "XRING O1 SHADER_CONFIG: 0x%08x -> 0x%08x (readback 0x%08x)\n",
+		      old_val, val, readback);
+}
+
 static void panthor_gpu_irq_handler(struct panthor_device *ptdev, u32 status)
 {
 	struct panthor_gpu *gpu = ptdev->gpu;
@@ -315,6 +340,7 @@ int panthor_gpu_l2_power_on(struct panthor_device *ptdev)
 	/* Set the desired coherency mode and L2 config before the power up of L2 */
 	panthor_gpu_coherency_set(ptdev);
 	panthor_gpu_l2_config_set(ptdev);
+	panthor_gpu_shader_config_set(ptdev);
 
 	return panthor_gpu_power_on(ptdev, L2, 1, 20000);
 }

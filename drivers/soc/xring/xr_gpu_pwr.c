@@ -477,6 +477,109 @@ int xr_gpu_config_memory_repair(void __iomem *gpu_iomem, u64 shader_present)
 }
 EXPORT_SYMBOL_GPL(xr_gpu_config_memory_repair);
 
+/* -------------------------------------------------------------------------
+ * XRING O1 GPU DVFS voter (/gpufreq -> m2_arbiter_xctrlcpu ch6, mode2 ch0)
+ * ------------------------------------------------------------------------- */
+#define XR_GPUFREQ_VOTEMNG_CH		0U
+#define XR_GPUFREQ_MHZ			1000000UL
+
+static DEFINE_MUTEX(xr_gpufreq_lock);
+static struct vote_mng *g_gpufreq_vote;
+static unsigned long g_gpufreq_cur_hz;
+
+bool xr_gpu_dvfs_ready(void)
+{
+	return READ_ONCE(g_gpufreq_vote) != NULL;
+}
+EXPORT_SYMBOL_GPL(xr_gpu_dvfs_ready);
+
+int xr_gpu_dvfs_set_rate(unsigned long freq_hz)
+{
+	u32 freq_mhz;
+	int ret;
+
+	mutex_lock(&xr_gpufreq_lock);
+	if (!g_gpufreq_vote) {
+		mutex_unlock(&xr_gpufreq_lock);
+		return -ENODEV;
+	}
+
+	freq_mhz = (u32)(freq_hz / XR_GPUFREQ_MHZ);
+	if (!freq_mhz)
+		freq_mhz = 208;
+
+	ret = vote_mng_vote_dmd(g_gpufreq_vote, XR_GPUFREQ_VOTEMNG_CH, freq_mhz);
+	if (!ret)
+		g_gpufreq_cur_hz = freq_hz;
+	mutex_unlock(&xr_gpufreq_lock);
+	return ret;
+}
+EXPORT_SYMBOL_GPL(xr_gpu_dvfs_set_rate);
+
+unsigned long xr_gpu_dvfs_get_rate(void)
+{
+	u32 freq_mhz = 0;
+	unsigned long hz;
+	int ret;
+
+	mutex_lock(&xr_gpufreq_lock);
+	if (!g_gpufreq_vote) {
+		mutex_unlock(&xr_gpufreq_lock);
+		return 0;
+	}
+
+	ret = vote_mng_mode2_get_dmd(g_gpufreq_vote, XR_GPUFREQ_VOTEMNG_CH, &freq_mhz);
+	if (!ret && freq_mhz) {
+		/* Match exact OPP Hz if our cached OPP matches this MHz bin */
+		if (g_gpufreq_cur_hz && (g_gpufreq_cur_hz / XR_GPUFREQ_MHZ) == freq_mhz)
+			hz = g_gpufreq_cur_hz;
+		else
+			hz = (unsigned long)freq_mhz * XR_GPUFREQ_MHZ;
+	} else {
+		hz = g_gpufreq_cur_hz;
+	}
+	mutex_unlock(&xr_gpufreq_lock);
+	return hz;
+}
+EXPORT_SYMBOL_GPL(xr_gpu_dvfs_get_rate);
+
+static int xr_gpufreq_vote_probe(struct platform_device *pdev)
+{
+	struct vote_mng *vote;
+	u32 freq_mhz = 0;
+	int ret;
+
+	vote = vote_mng_get(&pdev->dev, "gpufreq_vote");
+	if (IS_ERR_OR_NULL(vote))
+		return dev_err_probe(&pdev->dev,
+				     IS_ERR(vote) ? PTR_ERR(vote) : -EPROBE_DEFER,
+				     "failed to get gpufreq_vote\n");
+
+	ret = vote_mng_mode2_get_dmd(vote, XR_GPUFREQ_VOTEMNG_CH, &freq_mhz);
+	mutex_lock(&xr_gpufreq_lock);
+	g_gpufreq_vote = vote;
+	if (!ret && freq_mhz)
+		g_gpufreq_cur_hz = (unsigned long)freq_mhz * XR_GPUFREQ_MHZ;
+	mutex_unlock(&xr_gpufreq_lock);
+
+	dev_info(&pdev->dev, "XRING O1 GPU DVFS voter ready (boot=%u MHz, ret=%d)\n",
+		 freq_mhz, ret);
+	return 0;
+}
+
+static const struct of_device_id xr_gpufreq_vote_of_match[] = {
+	{ .compatible = "xring,gpufreq" },
+	{ }
+};
+
+static struct platform_driver xr_gpufreq_vote_driver = {
+	.probe = xr_gpufreq_vote_probe,
+	.driver = {
+		.name = "xring-gpufreq-vote",
+		.of_match_table = xr_gpufreq_vote_of_match,
+	},
+};
+
 static int __init xr_gpu_pwr_init(void)
 {
 	int ret;
@@ -484,7 +587,10 @@ static int __init xr_gpu_pwr_init(void)
 	ret = platform_driver_register(&xr_vdd_gpu_driver);
 	if (ret)
 		return ret;
-	return platform_driver_register(&xr_gpu_subsys_driver);
+	ret = platform_driver_register(&xr_gpu_subsys_driver);
+	if (ret)
+		return ret;
+	return platform_driver_register(&xr_gpufreq_vote_driver);
 }
 subsys_initcall_sync(xr_gpu_pwr_init);
 

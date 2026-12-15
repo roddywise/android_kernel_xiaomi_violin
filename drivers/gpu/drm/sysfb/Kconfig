@@ -86,4 +86,17 @@ config DRM_VESADRM
 	  by the firmware or bootloader before the kernel boots. Scanout
 	  buffer, size, and display format must be provided via VBE interfaces.
 
+config DRM_XRING_SYSFB
+	tristate "Xiaomi XRING O1 continuous-display Dual-DSI KMS driver"
+	depends on DRM && MMU && ARCH_XRING
+	select APERTURE_HELPERS
+	select DRM_CLIENT_SELECTION
+	select DRM_GEM_DMA_HELPER
+	select DRM_KMS_HELPER
+	default y if ARCH_XRING
+	help
+	  Continuous-display DRM KMS driver for Xiaomi XRING O1 (Pad 7S Pro / O81A).
+	  Replaces simpledrm with native 144/120/90/60 Hz refresh-rate switching
+	  and real DPU online0 hardware VSync IRQ pacing.
+
 endmenu
