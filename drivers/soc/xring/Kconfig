@@ -58,4 +58,12 @@ config XRING_GPU_PWR
 	  Provides vdd_gpu (xctrl_cpu vote_mng) and gpu_subsys (GPC + Q-channel)
 	  regulators and Krake SRAM memory repair helper for mainline drm/panthor.
 
+config XRING_PMIC_KEYS_RTC
+	bool "Xiaomi XRING O1 PMIC hardware keys (Power/Volume) and RTC"
+	depends on XRING_REBOOT_MODE && INPUT && RTC_CLASS
+	default y if ARCH_XRING
+	help
+	  Provides hardware Power, Volume Up, and Volume Down key events and
+	  persistent /dev/rtc0 over the XRING O1 SPMI PMIC.
+
 endmenu

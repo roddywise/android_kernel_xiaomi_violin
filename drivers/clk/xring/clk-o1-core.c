@@ -680,6 +680,12 @@ static int xr_o1_clk_probe(struct platform_device *pdev)
 	hws[XR_PCLK_I2C20] = devm_xr_w1s_gate(dev, "pclk_i2c20", "clk_pericfg_bus_ini",
 			peri + PERI_CRG_CLKGT1_W1S,
 			PERI_CRG_CLKGT1_W1S_GT_PCLK_I2C20_SHIFT, 0);
+	hws[XR_PCLK_I2C3] = devm_xr_w1s_gate(dev, "pclk_i2c3", "clk_pericfg_bus_ini",
+			peri + PERI_CRG_CLKGT1_W1S,
+			PERI_CRG_CLKGT1_W1S_GT_PCLK_I2C3_SHIFT, 0);
+	hws[XR_PCLK_I2C11] = devm_xr_w1s_gate(dev, "pclk_i2c11", "clk_pericfg_bus_ini",
+			peri + PERI_CRG_CLKGT1_W1S,
+			PERI_CRG_CLKGT1_W1S_GT_PCLK_I2C11_SHIFT, 0);
 
 	hws[XR_CLK_IP_SW] = devm_clk_hw_register_fixed_factor(dev, "clk_ip_sw",
 			"clk_gpll_peri", CLK_IGNORE_UNUSED, 1, 1);
@@ -710,6 +716,14 @@ static int xr_o1_clk_probe(struct platform_device *pdev)
 	hws[XR_CLK_I2C20] = devm_xr_w1s_gate(dev, "clk_i2c20", "clk_i2c_ini",
 			peri + PERI_CRG_CLKGT2_W1S,
 			PERI_CRG_CLKGT2_W1S_GT_CLK_I2C20_SHIFT,
+			CLK_SET_RATE_PARENT);
+	hws[XR_CLK_I2C3] = devm_xr_w1s_gate(dev, "clk_i2c3", "clk_i2c_ini",
+			peri + PERI_CRG_CLKGT2_W1S,
+			PERI_CRG_CLKGT2_W1S_GT_CLK_I2C3_SHIFT,
+			CLK_SET_RATE_PARENT);
+	hws[XR_CLK_I2C11] = devm_xr_w1s_gate(dev, "clk_i2c11", "clk_i2c_ini",
+			peri + PERI_CRG_CLKGT2_W1S,
+			PERI_CRG_CLKGT2_W1S_GT_CLK_I2C11_SHIFT,
 			CLK_SET_RATE_PARENT);
 
 	/* PERI_CRG UART3 (MT6639 Bluetooth 5.4) clock chain */

@@ -10,3 +10,4 @@ obj-$(CONFIG_XRING_DOZE)	+= doze.o
 obj-$(CONFIG_XRING_REBOOT_MODE)	+= xr_reboot_mode.o
 obj-$(CONFIG_XRING_MT6639_PWR)	+= xr_mt6639_pwr.o
 obj-$(CONFIG_XRING_GPU_PWR)	+= xr_gpu_pwr.o
+obj-$(CONFIG_XRING_PMIC_KEYS_RTC)	+= xr_pmic_keys_rtc.o
